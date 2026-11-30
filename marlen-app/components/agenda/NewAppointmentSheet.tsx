@@ -168,23 +168,18 @@ export function NewAppointmentSheetBody({
   useEffect(() => { setLastId(readLastServiceId()); }, []);
 
   const clientSearchKey = fold(query);
+  const clientSearchGen = useRef(0);
   useEffect(() => {
     const q = query.trim();
     if (q.length < 2) return;
+    const gen = ++clientSearchGen.current;
     let alive = true;
     const t = window.setTimeout(() => {
       void loadClientPickerSearch(q).then(rows => {
-        if (!alive || !rows.length) return;
-        setClientPool(prev => {
-          const seen = new Set(prev.map(c => c.id));
-          const out = [...prev];
-          for (const c of rows) {
-            if (!seen.has(c.id)) {
-              seen.add(c.id);
-              out.push(c);
-            }
-          }
-          return out;
+        if (!alive || gen !== clientSearchGen.current) return;
+        setClientPool(() => {
+          const keep = client && !rows.some(r => r.id === client.id) ? [client] : [];
+          return [...keep, ...rows];
         });
       });
     }, 220);
@@ -192,7 +187,7 @@ export function NewAppointmentSheetBody({
       alive = false;
       window.clearTimeout(t);
     };
-  }, [clientSearchKey, query]);
+  }, [clientSearchKey, query, client]);
 
   useEffect(() => {
     const q = initialName.trim();

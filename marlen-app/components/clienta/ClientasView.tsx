@@ -116,6 +116,7 @@ export default function ClientasView({
 
   const resetAndFetch = useCallback((query: string) => {
     const gen = ++searchGen.current;
+    setClients([]);
     setSearchTotal(null);
     startLoadMore(async () => {
       const page = await loadClientsPage(0, undefined, query);
@@ -202,8 +203,8 @@ export default function ClientasView({
   const sortLabel = SORTS.find(s => s.id === sort)?.label ?? 'A–Z';
 
   const shown = useMemo(() => {
-    const needle = fold(q);
-    const tel = phoneDigits(q);
+    const queryFold = fold(debouncedQ.length >= 2 ? debouncedQ : q);
+    const tel = phoneDigits(debouncedQ.length >= 2 ? debouncedQ : q);
     const filtered = clients.filter(c => {
       if (filter === 'vip' && !c.tags.includes('VIP')) return false;
       if (filter === 'proxima' && !c.next_at) return false;
@@ -211,9 +212,14 @@ export default function ClientasView({
       if (filter === 'tratamiento' && !c.open_treatments.length) return false;
       if (filter === 'bono' && !c.open_packs.length) return false;
       if (filter === 'volver' && !isRecallDue(c.last_at, c.next_at)) return false;
-      if (debouncedQ.length >= 2) return true;
-      if (!needle && tel.length < 3) return true;
-      const nameHit = needle && fold(c.full_name).includes(needle);
+      if (debouncedQ.length >= 2) {
+        if (!queryFold && tel.length < 3) return false;
+        const nameHit = queryFold && fold(c.full_name).includes(queryFold);
+        const phoneHit = tel.length >= 3 && phoneDigits(c.phone ?? '').includes(tel);
+        return !!(nameHit || phoneHit);
+      }
+      if (!queryFold && tel.length < 3) return true;
+      const nameHit = queryFold && fold(c.full_name).includes(queryFold);
       const phoneHit = tel.length >= 3 && phoneDigits(c.phone ?? '').includes(tel);
       return !!(nameHit || phoneHit);
     });
@@ -374,6 +380,12 @@ export default function ClientasView({
       </header>
 
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-fab pt-1">
+        {shown.length === 0 && loadingMore && debouncedQ.length >= 2 && (
+          <p className="flex items-center justify-center gap-2 py-8 text-label font-medium text-ink-2">
+            <Loader2 size={20} className="animate-spin text-ink-3" aria-hidden />
+            Buscando…
+          </p>
+        )}
         {shown.length === 0 && !loadingMore && (
           <EmptyState
             icon={Search}
