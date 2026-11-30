@@ -432,7 +432,9 @@ export default function ClientasView({
           );
         })}
         <div ref={sentinelRef} className="flex min-h-[48px] items-center justify-center py-3">
-          {loadingMore && <Loader2 size={22} className="animate-spin text-ink-3" aria-label="Cargando más" />}
+          {loadingMore && shown.length > 0 && (
+            <Loader2 size={22} className="animate-spin text-ink-3" aria-label="Cargando más" />
+          )}
           {!loadingMore && hasMore && debouncedQ.length < 2 && (
             <span className="text-label text-ink-3">Desplázate para cargar más</span>
           )}

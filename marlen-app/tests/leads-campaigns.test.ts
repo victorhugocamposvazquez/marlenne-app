@@ -105,7 +105,11 @@ test('adBelongsToFacebookPage excluye otra página', () => {
     ),
     true,
   );
-  assert.equal(adBelongsToFacebookPage({}, 'tere'), true);
+  assert.equal(adBelongsToFacebookPage({}, 'tere'), false);
+  assert.equal(
+    adBelongsToFacebookPage({ creative: { actor_id: 'tere' } }, 'tere'),
+    true,
+  );
 });
 
 test('mergeActiveCatalogWithLeads muestra anuncios sin leads', () => {

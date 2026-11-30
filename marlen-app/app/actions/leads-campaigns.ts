@@ -85,17 +85,15 @@ export async function listLeadCampaignStats(
     if (userToken && pageId) {
       const resolved = await resolveMetaAdAccount(pageId, userToken, pageName);
       if (resolved?.id) {
-        if (resolved.id !== adAccountId) {
-          adAccountId = resolved.id;
-          await admin
-            .from('meta_connections')
-            .update({
-              ad_account_id: resolved.id,
-              ad_account_name: resolved.name,
-            })
-            .eq('salon_id', me.salon_id);
-        }
-      } else if (!adAccountId) {
+        adAccountId = resolved.id;
+        await admin
+          .from('meta_connections')
+          .update({
+            ad_account_id: resolved.id,
+            ad_account_name: resolved.name,
+          })
+          .eq('salon_id', me.salon_id);
+      } else {
         adAccountId = null;
       }
     }

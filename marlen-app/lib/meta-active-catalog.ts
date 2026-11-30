@@ -24,8 +24,10 @@ type GraphAd = {
   campaign?: GraphEntity;
   adset?: GraphEntity;
   creative?: {
+    actor_id?: string;
     object_story_spec?: { page_id?: string };
     object_story_id?: string;
+    effective_object_story_id?: string;
   };
 };
 
@@ -38,11 +40,13 @@ function isActive(row: GraphEntity | GraphAd | undefined) {
   return row?.effective_status === 'ACTIVE';
 }
 
-/** Página del creativo; story_id suele empezar por page_id + _ */
+/** Página del creativo. Sin dato, no se asume que sea la página del centro. */
 export function adCreativePageId(row: GraphAd): string | null {
-  const pid = row.creative?.object_story_spec?.page_id?.trim();
-  if (pid) return pid;
-  const story = row.creative?.object_story_id?.trim();
+  const spec = row.creative?.object_story_spec?.page_id?.trim();
+  if (spec) return spec;
+  const actor = row.creative?.actor_id?.trim();
+  if (actor) return actor;
+  const story = (row.creative?.effective_object_story_id || row.creative?.object_story_id)?.trim();
   if (!story) return null;
   const head = story.split('_')[0]?.trim();
   return head || null;
@@ -51,7 +55,7 @@ export function adCreativePageId(row: GraphAd): string | null {
 export function adBelongsToFacebookPage(row: GraphAd, pageId: string | null | undefined): boolean {
   if (!pageId?.trim()) return true;
   const pid = adCreativePageId(row);
-  if (!pid) return true;
+  if (!pid) return false;
   return pid === pageId.trim();
 }
 
@@ -92,29 +96,43 @@ export type MetaActiveAdsFetch = {
   failed: boolean;
 };
 
+const AD_FIELDS = [
+  'id',
+  'name',
+  'effective_status',
+  'campaign{id,name,effective_status}',
+  'adset{id,name,effective_status}',
+];
+
+const CREATIVE_FIELDS = [
+  'creative{actor_id,object_story_spec{page_id},object_story_id,effective_object_story_id}',
+  'creative{actor_id,object_story_id}',
+];
+
 /** Anuncios ACTIVE de la cuenta, solo los de la página conectada. */
 export async function fetchMetaActiveAds(
   adAccountId: string,
   userToken: string,
   pageId?: string | null,
 ): Promise<MetaActiveAdsFetch> {
-  const fields = [
-    'id',
-    'name',
-    'effective_status',
-    'campaign{id,name,effective_status}',
-    'adset{id,name,effective_status}',
-    'creative{object_story_spec{page_id},object_story_id}',
-  ].join(',');
+  const base = `${GRAPH}/${actPath(adAccountId)}/ads?effective_status=["ACTIVE"]&limit=200`;
+  let fields = [...AD_FIELDS, CREATIVE_FIELDS[0]].join(',');
   let url: string | null =
-    `${GRAPH}/${actPath(adAccountId)}/ads?effective_status=["ACTIVE"]&limit=200&fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(userToken)}`;
+    `${base}&fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(userToken)}`;
   const all: MetaActiveAdNode[] = [];
   const seen = new Set<string>();
 
   let failed = false;
+  let retriedCreative = false;
   while (url) {
     const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) {
+      if (!retriedCreative && all.length === 0) {
+        retriedCreative = true;
+        fields = [...AD_FIELDS, CREATIVE_FIELDS[1]].join(',');
+        url = `${base}&fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(userToken)}`;
+        continue;
+      }
       failed = all.length === 0;
       break;
     }

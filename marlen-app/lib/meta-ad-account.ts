@@ -27,19 +27,19 @@ function foldName(s: string) {
     .trim();
 }
 
-async function accountHasAdsForPage(
+async function adsForPageCount(
   accountId: string,
   pageId: string,
   userToken: string,
-): Promise<boolean> {
+): Promise<number> {
   const { nodes, failed } = await fetchMetaActiveAds(accountId, userToken, pageId);
-  if (failed) return false;
-  return nodes.length > 0;
+  if (failed) return 0;
+  return nodes.length;
 }
 
 /**
- * Cuenta publicitaria para la página conectada.
- * 1) Cuentas de la página  2) Entre las del usuario, la que tiene anuncios ACTIVE de esa página.
+ * Cuenta publicitaria cuyos anuncios ACTIVE pertenecen a esta página.
+ * No usa la primera cuenta del usuario (puede ser otra marca).
  */
 export async function resolveMetaAdAccount(
   pageId: string,
@@ -47,30 +47,35 @@ export async function resolveMetaAdAccount(
   pageName?: string | null,
 ): Promise<MetaAdAccount | null> {
   const byPage = adAccountsFromGraph(await graphList(`${pageId}/adaccounts`, userToken, 'id,name'));
-  if (byPage.length === 1) return byPage[0] ?? null;
-  if (byPage.length > 1) {
-    for (const acct of byPage) {
-      if (await accountHasAdsForPage(acct.id, pageId, userToken)) return acct;
-    }
-    return byPage[0] ?? null;
-  }
-
   const byUser = adAccountsFromGraph(await graphList('me/adaccounts', userToken, 'id,name'));
-  if (!byUser.length) return null;
-
-  for (const acct of byUser) {
-    if (await accountHasAdsForPage(acct.id, pageId, userToken)) return acct;
+  const seen = new Set<string>();
+  const candidates: MetaAdAccount[] = [];
+  for (const acct of [...byPage, ...byUser]) {
+    if (seen.has(acct.id)) continue;
+    seen.add(acct.id);
+    candidates.push(acct);
   }
+  if (!candidates.length) return null;
+
+  let best: MetaAdAccount | null = null;
+  let bestCount = 0;
+  for (const acct of candidates) {
+    const n = await adsForPageCount(acct.id, pageId, userToken);
+    if (n > bestCount) {
+      best = acct;
+      bestCount = n;
+    }
+  }
+  if (best) return best;
 
   if (pageName?.trim()) {
-    const key = foldName(pageName).slice(0, 6);
-    if (key.length >= 3) {
-      const hit = byUser.find(a => foldName(a.name).includes(key));
-      if (hit) return hit;
-    }
+    const key = foldName(pageName);
+    const hit = candidates.find(a => {
+      const name = foldName(a.name);
+      return key.length >= 4 && (name.includes(key.slice(0, 8)) || key.includes(name.slice(0, 8)));
+    });
+    if (hit) return hit;
   }
-
-  if (byUser.length === 1) return byUser[0] ?? null;
   return null;
 }
 
