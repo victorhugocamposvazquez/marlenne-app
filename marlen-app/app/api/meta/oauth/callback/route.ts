@@ -17,6 +17,7 @@ import {
   metaSaveNeedsMigration,
   upsertMetaConnection,
 } from '@/lib/meta-connection-save';
+import { metaTokenHasAdsRead, resolveMetaAdAccount } from '@/lib/meta-ad-account';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,25 +94,36 @@ export async function GET(req: Request) {
   const longJson = longRes.ok ? await longRes.json() as { access_token?: string } : null;
   const access = longJson?.access_token || userToken;
 
-  const [pagesPayload, accountsPayload] = await Promise.all([
-    graph<{ data?: { id?: string; name?: string; access_token?: string }[] }>('me/accounts', access, 'id,name,access_token'),
-    graph<{ data?: { id?: string; name?: string }[] }>('me/adaccounts', access, 'id,name'),
-  ]);
+  const hasAdsRead = await metaTokenHasAdsRead(access);
+  if (!hasAdsRead) return fail('ads_permiso');
+
+  const pagesPayload = await graph<{ data?: { id?: string; name?: string; access_token?: string }[] }>(
+    'me/accounts',
+    access,
+    'id,name,access_token',
+  );
   const pages = pagesFromGraph(pagesPayload);
-  const account = adAccountsFromGraph(accountsPayload)[0] ?? null;
+  const userDefaultAccount = adAccountsFromGraph(
+    await graph<{ data?: { id?: string; name?: string }[] }>('me/adaccounts', access, 'id,name'),
+  )[0] ?? null;
   if (!pages.length) return fail('paginas');
 
   const admin = createAdminClient();
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
-  const choiceRows = pages.map(page => ({
-    salon_id: me.salon_id,
-    page_id: page.id,
-    page_name: page.name,
-    page_access_token: page.token,
-    user_access_token: access,
-    ad_account_id: account?.id ?? null,
-    ad_account_name: account?.name ?? null,
-  }));
+  const choiceRows = await Promise.all(
+    pages.map(async page => {
+      const account = await resolveMetaAdAccount(page.id, access, userDefaultAccount);
+      return {
+        salon_id: me.salon_id,
+        page_id: page.id,
+        page_name: page.name,
+        page_access_token: page.token,
+        user_access_token: access,
+        ad_account_id: account?.id ?? null,
+        ad_account_name: account?.name ?? null,
+      };
+    }),
+  );
   const choiceError = await insertMetaPageChoices(admin, choiceRows);
   if (choiceError) {
     console.error('[meta oauth] page_choices', choiceError.message);
@@ -127,6 +139,10 @@ export async function GET(req: Request) {
     }
     await subscribePageToLeadgen(page.id, page.token).catch(() => undefined);
     await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
+  }
+
+  if (!choiceRows.some(r => r.ad_account_id)) {
+    back.searchParams.set('warn', 'ads_cuenta');
   }
 
   const res = NextResponse.redirect(back);

@@ -20,10 +20,13 @@ import {
 const ROW_SELECT =
   'campaign_id, campaign_name, ad_id, ad_name, last_channel, client_id, created_at, thumbnail_url';
 
+export type LeadCampaignReconnectReason = 'token' | 'account' | null;
+
 export type LeadCampaignStatsResult = {
   period: LeadCampaignPeriod;
   campaigns: LeadCampaignTree[];
   needsReconnect: boolean;
+  reconnectReason: LeadCampaignReconnectReason;
   metaError: boolean;
 };
 
@@ -50,7 +53,13 @@ export async function listLeadCampaignStats(
 ): Promise<LeadCampaignStatsResult> {
   const me = await requireRole('admin');
   const period = parseLeadCampaignPeriod(periodInput);
-  const empty: LeadCampaignStatsResult = { period, campaigns: [], needsReconnect: false, metaError: false };
+  const empty: LeadCampaignStatsResult = {
+    period,
+    campaigns: [],
+    needsReconnect: false,
+    reconnectReason: null,
+    metaError: false,
+  };
   const on = await leadsEnabled(me.salon_id);
   if (!on) return empty;
 
@@ -74,7 +83,11 @@ export async function listLeadCampaignStats(
   }
 
   if (!userToken || !adAccountId) {
-    return { ...empty, needsReconnect: true };
+    return {
+      ...empty,
+      needsReconnect: true,
+      reconnectReason: !userToken ? 'token' : 'account',
+    };
   }
 
   const { nodes: catalog, failed } = await fetchMetaActiveAds(adAccountId, userToken);
@@ -118,5 +131,11 @@ export async function listLeadCampaignStats(
   }
 
   const campaigns = mergeActiveCatalogWithLeads(catalog, leadByAd, metaAds);
-  return { period, campaigns, needsReconnect: false, metaError: false };
+  return {
+    period,
+    campaigns,
+    needsReconnect: false,
+    reconnectReason: null,
+    metaError: false,
+  };
 }

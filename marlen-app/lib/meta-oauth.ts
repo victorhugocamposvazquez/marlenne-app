@@ -59,17 +59,24 @@ export function metaAuthUrl(input: {
   redirectUri: string;
   state: string;
   configId?: string | null;
+  /** Pide permisos de nuevo (p. ej. ads_read). No usa config_id: solo scope explícito. */
+  rerequest?: boolean;
 }) {
   const url = new URL('https://www.facebook.com/v21.0/dialog/oauth');
   url.searchParams.set('client_id', input.appId);
   url.searchParams.set('redirect_uri', input.redirectUri);
   url.searchParams.set('state', input.state);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', META_OAUTH_SCOPES.join(','));
   const configId = input.configId?.trim();
-  if (configId) {
-    // Sin scope + config_id, Facebook abre el inicio normal y esta app lo tiene cerrado.
+  const rerequest = Boolean(input.rerequest);
+  if (rerequest) {
+    url.searchParams.set('auth_type', 'rerequest');
+    url.searchParams.set('scope', META_OAUTH_SCOPES.join(','));
+  } else if (configId) {
+    // Con config_id Meta usa la configuración de inicio de sesión (no mezclar scope).
     url.searchParams.set('config_id', configId);
+  } else {
+    url.searchParams.set('scope', META_OAUTH_SCOPES.join(','));
   }
   return url.toString();
 }

@@ -30,7 +30,13 @@ export default async function LeadsPage({
     listTrashedLeads(),
     isAdmin
       ? listLeadCampaignStats(period)
-      : Promise.resolve({ period, campaigns: [], needsReconnect: false, metaError: false }),
+      : Promise.resolve({
+          period,
+          campaigns: [],
+          needsReconnect: false,
+          reconnectReason: null,
+          metaError: false,
+        }),
   ]);
   return (
     <LeadsView
@@ -44,6 +50,7 @@ export default async function LeadsPage({
       initialCampaigns={campaignStats.campaigns}
       initialCampaignPeriod={campaignStats.period}
       initialCampaignsNeedsReconnect={campaignStats.needsReconnect}
+      initialCampaignsReconnectReason={campaignStats.reconnectReason}
       initialCampaignsMetaError={campaignStats.metaError}
     />
   );

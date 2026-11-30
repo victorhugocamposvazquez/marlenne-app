@@ -18,6 +18,7 @@ function originOf(req: Request) {
 }
 
 export async function GET(req: Request) {
+  const url = new URL(req.url);
   const fbOrigin = metaOAuthOrigin(req);
   const here = originOf(req);
   if (fbOrigin !== here) {
@@ -40,11 +41,13 @@ export async function GET(req: Request) {
     return NextResponse.redirect(back);
   }
   const state = randomBytes(16).toString('hex');
+  const rerequest = url.searchParams.get('rerequest') === '1';
   const target = metaAuthUrl({
     appId,
     redirectUri: metaRedirectUri(fbOrigin),
     state,
-    configId: process.env.META_LOGIN_CONFIG_ID,
+    configId: rerequest ? null : process.env.META_LOGIN_CONFIG_ID,
+    rerequest,
   });
   // Página intermedia, sin caché: el navegador no reabre el error anterior de Facebook.
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Conectar Facebook</title></head><body><p>Abriendo Facebook…</p><script>location.replace(${JSON.stringify(target)})</script></body></html>`;

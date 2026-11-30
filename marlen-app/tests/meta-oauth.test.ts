@@ -58,10 +58,22 @@ test('con configuración de empresa mantiene el inicio de empresa', () => {
     configId: '999',
   }));
   assert.equal(url.searchParams.get('config_id'), '999');
-  assert.equal(url.searchParams.get('scope')?.includes('leads_retrieval'), true);
+  assert.equal(url.searchParams.has('scope'), false);
   assert.equal(url.searchParams.get('response_type'), 'code');
   assert.equal(url.searchParams.has('override_default_response_type'), false);
-  assert.equal(url.searchParams.get('scope')?.includes('business_management'), true);
+});
+
+test('actualizar conexión pide scopes de nuevo sin config_id', () => {
+  const url = new URL(metaAuthUrl({
+    appId: '123',
+    redirectUri: 'https://app.marlenapp.com/api/meta/oauth/callback',
+    state: 'abc',
+    configId: '999',
+    rerequest: true,
+  }));
+  assert.equal(url.searchParams.get('auth_type'), 'rerequest');
+  assert.equal(url.searchParams.get('scope')?.includes('ads_read'), true);
+  assert.equal(url.searchParams.has('config_id'), false);
 });
 
 test('de las páginas solo entran las que traen token', () => {

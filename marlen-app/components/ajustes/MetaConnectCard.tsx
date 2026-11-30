@@ -13,22 +13,35 @@ const ERRORS: Record<string, string> = {
   guardar: 'No se ha podido guardar la página. Vuelve a pulsar Actualizar conexión; si sigue, avisa a OPS.',
   migracion:
     'Falta aplicar la migración de Meta en la base de datos (token de anuncios). Avisa a OPS con «20261130140000_meta_user_token», luego Actualizar conexión.',
+  ads_permiso:
+    'Meta no concedió leer anuncios (ads_read). Pulsa Actualizar conexión otra vez y marca el permiso de anuncios.',
+  ads_cuenta:
+    'Meta no devolvió cuenta publicitaria. La bandeja de leads sigue; para Campañas usa un usuario que administre la cuenta de anuncios.',
+};
+
+const WARNS: Record<string, string> = {
+  ads_cuenta:
+    'Página conectada, pero no encontramos cuenta publicitaria. Si usas Campañas, revisa en Meta Business que tu usuario tenga acceso a la cuenta de anuncios y vuelve a Actualizar conexión.',
 };
 
 export default function MetaConnectCard({
   status,
   error,
+  warn,
   oauthStartUrl,
 }: {
   status: MetaConnectStatus;
   error?: string | null;
+  warn?: string | null;
   oauthStartUrl: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [chooseError, setChooseError] = useState<string | null>(null);
   const notice = error ? ERRORS[error] ?? 'No se ha podido conectar.' : null;
+  const warnNotice = warn ? WARNS[warn] ?? null : null;
   const connected = Boolean(status.pageId);
+  const oauthHref = connected ? `${oauthStartUrl}?rerequest=1` : oauthStartUrl;
 
   if (!status.enabled) {
     return (
@@ -41,6 +54,7 @@ export default function MetaConnectCard({
   return (
     <div className="flex flex-col gap-4">
       {notice && <p className="text-label font-semibold text-danger-fg">{notice}</p>}
+      {warnNotice && <p className="text-label font-semibold text-ink-2">{warnNotice}</p>}
       {chooseError && <p className="text-label font-semibold text-danger-fg">{chooseError}</p>}
       {!status.configured && (
         <p className="text-body leading-snug text-ink-2">
@@ -59,7 +73,10 @@ export default function MetaConnectCard({
             {status.adAccountName || status.adAccountId || 'Sin cuenta publicitaria'}
           </p>
           <p className="mt-2 text-micro font-medium text-ink-3">
-            Si cambias permisos en Meta o la pestaña Campañas pide reconectar, usa <strong>Actualizar conexión</strong>.
+            Campañas:{' '}
+            {status.adsCatalogReady
+              ? 'permiso de anuncios guardado.'
+              : 'falta token o cuenta publicitaria → Actualizar conexión (pide ads_read).'}
           </p>
         </div>
       )}
@@ -90,7 +107,7 @@ export default function MetaConnectCard({
             Facebook pide abrir el permiso fuera del icono instalado. Se abre en el navegador; al terminar vuelves aquí.
           </p>
           <a
-            href={oauthStartUrl}
+            href={oauthHref}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex min-h-[48px] w-full items-center justify-center rounded-pill bg-ink px-4 text-body font-bold text-white no-underline"

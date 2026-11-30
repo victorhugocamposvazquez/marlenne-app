@@ -10,7 +10,7 @@ import { appOriginFromEnv } from '@/lib/app-origin';
 export default async function AjustesLeadsPage({
   searchParams,
 }: {
-  searchParams: { error?: string };
+  searchParams: { error?: string; warn?: string };
 }) {
   await requireRole('admin');
   const [status, listGroup, salonTemplate] = await Promise.all([
@@ -23,6 +23,7 @@ export default async function AjustesLeadsPage({
       <MetaConnectCard
         status={status}
         error={searchParams.error ?? null}
+        warn={searchParams.warn ?? null}
         oauthStartUrl={`${appOriginFromEnv()}/api/meta/oauth/start`}
       />
       <LeadsSetupCard listGroup={listGroup} salonTemplate={salonTemplate} />

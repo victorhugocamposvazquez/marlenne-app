@@ -4,7 +4,10 @@ import { useState, useTransition } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronDown, Megaphone } from 'lucide-react';
-import { listLeadCampaignStats } from '@/app/actions/leads-campaigns';
+import {
+  listLeadCampaignStats,
+  type LeadCampaignReconnectReason,
+} from '@/app/actions/leads-campaigns';
 import type { LeadCampaignTree } from '@/lib/leads-campaign-merge';
 import {
   LEAD_CAMPAIGN_PERIODS,
@@ -62,16 +65,19 @@ export default function LeadsCampaignsTab({
   initialPeriod,
   initialCampaigns,
   initialNeedsReconnect,
+  initialReconnectReason,
   initialMetaError,
 }: {
   initialPeriod: LeadCampaignPeriod;
   initialCampaigns: LeadCampaignTree[];
   initialNeedsReconnect: boolean;
+  initialReconnectReason: LeadCampaignReconnectReason;
   initialMetaError: boolean;
 }) {
   const [period, setPeriod] = useState(initialPeriod);
   const [campaigns, setCampaigns] = useState(initialCampaigns);
   const [needsReconnect, setNeedsReconnect] = useState(initialNeedsReconnect);
+  const [reconnectReason, setReconnectReason] = useState(initialReconnectReason);
   const [metaError, setMetaError] = useState(initialMetaError);
   const [openCamp, setOpenCamp] = useState<string | null>(initialCampaigns[0]?.campaignId ?? null);
   const [openAdset, setOpenAdset] = useState<string | null>(null);
@@ -84,6 +90,7 @@ export default function LeadsCampaignsTab({
       const res = await listLeadCampaignStats(next);
       setCampaigns(res.campaigns);
       setNeedsReconnect(res.needsReconnect);
+      setReconnectReason(res.reconnectReason);
       setMetaError(res.metaError);
       setOpenCamp(res.campaigns[0]?.campaignId ?? null);
       setOpenAdset(null);
@@ -123,11 +130,22 @@ export default function LeadsCampaignsTab({
         {needsReconnect && (
           <EmptyState
             icon={Megaphone}
-            title="Falta permiso de anuncios en Meta."
-            hint="Vuelve a conectar Facebook en Ajustes → Leads (una vez) para ver campañas, conjuntos y anuncios activos."
+            title={
+              reconnectReason === 'account'
+                ? 'Falta la cuenta publicitaria en Meta.'
+                : 'Falta permiso de anuncios (ads_read).'
+            }
+            hint={
+              reconnectReason === 'account'
+                ? 'La página está conectada, pero no vimos cuenta publicitaria. En Ajustes → Leads pulsa Actualizar conexión y comprueba que tu usuario administra anuncios.'
+                : 'En Ajustes → Leads pulsa Actualizar conexión. En Facebook acepta el permiso de leer anuncios (ads_read).'
+            }
             action={(
-              <Link href="/ajustes/leads" className="text-label font-bold text-v-d underline">
-                Ir a Ajustes → Leads
+              <Link
+                href="/ajustes/leads"
+                className="text-label font-bold text-v-d underline"
+              >
+                Ajustes → Leads → Actualizar conexión
               </Link>
             )}
           />

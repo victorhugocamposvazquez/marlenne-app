@@ -61,6 +61,7 @@ export default function LeadsView({
   initialCampaigns = [],
   initialCampaignPeriod = '7d',
   initialCampaignsNeedsReconnect = false,
+  initialCampaignsReconnectReason = null,
   initialCampaignsMetaError = false,
 }: {
   leads: LeadRow[];
@@ -73,6 +74,7 @@ export default function LeadsView({
   initialCampaigns?: LeadCampaignTree[];
   initialCampaignPeriod?: LeadCampaignPeriod;
   initialCampaignsNeedsReconnect?: boolean;
+  initialCampaignsReconnectReason?: import('@/app/actions/leads-campaigns').LeadCampaignReconnectReason;
   initialCampaignsMetaError?: boolean;
 }) {
   const router = useRouter();
@@ -369,6 +371,7 @@ export default function LeadsView({
           initialPeriod={campaignPeriod}
           initialCampaigns={initialCampaigns}
           initialNeedsReconnect={initialCampaignsNeedsReconnect}
+          initialReconnectReason={initialCampaignsReconnectReason}
           initialMetaError={initialCampaignsMetaError}
         />
       ) : (
