@@ -236,8 +236,6 @@ export default function ClientaFicha({
         )}
       </div>
 
-      <ConsentsCard clientId={client.id} consents={consents} canEdit={canEdit} />
-
       <PacksCard
         clientId={client.id}
         clientName={client.full_name}
@@ -246,6 +244,8 @@ export default function ClientaFicha({
         services={services}
         canEdit={canEdit}
       />
+
+      <ConsentsCard clientId={client.id} consents={consents} canEdit={canEdit} />
 
       {canEdit && (overlay ? editLocal : editar === '1') && (
         <EditClientSheet
