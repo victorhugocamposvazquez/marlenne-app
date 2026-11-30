@@ -5,7 +5,6 @@ import { getSession } from '@/lib/queries';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { leadsEnabled } from '@/lib/leads-enabled';
 import {
-  adAccountsFromGraph,
   metaOAuthOrigin,
   metaOrigin,
   metaRedirectUri,
@@ -103,16 +102,13 @@ export async function GET(req: Request) {
     'id,name,access_token',
   );
   const pages = pagesFromGraph(pagesPayload);
-  const userDefaultAccount = adAccountsFromGraph(
-    await graph<{ data?: { id?: string; name?: string }[] }>('me/adaccounts', access, 'id,name'),
-  )[0] ?? null;
   if (!pages.length) return fail('paginas');
 
   const admin = createAdminClient();
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
   const choiceRows = await Promise.all(
     pages.map(async page => {
-      const account = await resolveMetaAdAccount(page.id, access, userDefaultAccount);
+      const account = await resolveMetaAdAccount(page.id, access);
       return {
         salon_id: me.salon_id,
         page_id: page.id,

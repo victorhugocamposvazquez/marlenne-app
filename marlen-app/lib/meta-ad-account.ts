@@ -18,19 +18,17 @@ async function graphList(
   return res.json() as Promise<GraphList>;
 }
 
-/** Primero cuentas de la página; si no hay, las del usuario. */
+/**
+ * Cuentas publicitarias de esta página de Facebook.
+ * No usa la primera cuenta global del usuario (evita mezclar con otra marca).
+ */
 export async function resolveMetaAdAccount(
   pageId: string,
   userToken: string,
-  userFallback: MetaAdAccount | null,
 ): Promise<MetaAdAccount | null> {
   const byPage = adAccountsFromGraph(await graphList(`${pageId}/adaccounts`, userToken, 'id,name'));
   if (byPage.length) return byPage[0] ?? null;
-
-  const byUser = adAccountsFromGraph(await graphList('me/adaccounts', userToken, 'id,name'));
-  if (byUser.length) return byUser[0] ?? null;
-
-  return userFallback;
+  return null;
 }
 
 type PermRow = { permission?: string; status?: string };

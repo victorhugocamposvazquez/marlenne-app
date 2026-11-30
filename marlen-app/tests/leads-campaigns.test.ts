@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregateLeadCampaigns, type LeadCampaignRow } from '@/lib/leads-campaign-stats';
 import { leadCampaignSince, parseLeadCampaignPeriod } from '@/lib/leads-campaign-period';
-import { parseActiveAdsPage } from '@/lib/meta-active-catalog';
+import { adBelongsToFacebookPage, parseActiveAdsPage } from '@/lib/meta-active-catalog';
 import { leadStatsByAdId, mergeActiveCatalogWithLeads } from '@/lib/leads-campaign-merge';
 
 test('parseLeadCampaignPeriod', () => {
@@ -68,6 +68,7 @@ test('parseActiveAdsPage solo ACTIVE con campaña y conjunto ACTIVE', () => {
         effective_status: 'ACTIVE',
         campaign: { id: 'c1', name: 'Camp', effective_status: 'ACTIVE' },
         adset: { id: 's1', name: 'Set', effective_status: 'ACTIVE' },
+        creative: { object_story_spec: { page_id: '111' } },
       },
       {
         id: 'ad2',
@@ -84,9 +85,26 @@ test('parseActiveAdsPage solo ACTIVE con campaña y conjunto ACTIVE', () => {
         adset: { id: 's2', name: 'Set 2', effective_status: 'PAUSED' },
       },
     ],
-  });
+  }, '111');
   assert.equal(nodes.length, 1);
   assert.equal(nodes[0]!.adId, 'ad1');
+});
+
+test('adBelongsToFacebookPage excluye otra página', () => {
+  assert.equal(
+    adBelongsToFacebookPage(
+      { creative: { object_story_spec: { page_id: 'tere' } } },
+      'vhv',
+    ),
+    false,
+  );
+  assert.equal(
+    adBelongsToFacebookPage(
+      { creative: { object_story_spec: { page_id: 'tere' } } },
+      'tere',
+    ),
+    true,
+  );
 });
 
 test('mergeActiveCatalogWithLeads muestra anuncios sin leads', () => {

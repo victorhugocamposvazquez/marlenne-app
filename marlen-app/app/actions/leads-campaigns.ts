@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { leadsEnabled } from '@/lib/leads-enabled';
 import { fetchMetaActiveAds } from '@/lib/meta-active-catalog';
+import { resolveMetaAdAccount } from '@/lib/meta-ad-account';
 import {
   leadStatsByAdId,
   mergeActiveCatalogWithLeads,
@@ -69,15 +70,32 @@ export async function listLeadCampaignStats(
 
   let userToken: string | null = null;
   let adAccountId: string | null = null;
+  let pageId: string | null = null;
   try {
     const admin = createAdminClient();
     const { data: conn } = await admin
       .from('meta_connections')
-      .select('user_access_token, ad_account_id')
+      .select('user_access_token, ad_account_id, page_id')
       .eq('salon_id', me.salon_id)
       .maybeSingle();
     userToken = (conn?.user_access_token as string | null)?.trim() || null;
     adAccountId = (conn?.ad_account_id as string | null)?.trim() || null;
+    pageId = (conn?.page_id as string | null)?.trim() || null;
+    if (userToken && pageId) {
+      const resolved = await resolveMetaAdAccount(pageId, userToken);
+      if (resolved?.id) {
+        if (resolved.id !== adAccountId) {
+          adAccountId = resolved.id;
+          await admin
+            .from('meta_connections')
+            .update({
+              ad_account_id: resolved.id,
+              ad_account_name: resolved.name,
+            })
+            .eq('salon_id', me.salon_id);
+        }
+      }
+    }
   } catch {
     userToken = null;
   }
@@ -90,7 +108,7 @@ export async function listLeadCampaignStats(
     };
   }
 
-  const { nodes: catalog, failed } = await fetchMetaActiveAds(adAccountId, userToken);
+  const { nodes: catalog, failed } = await fetchMetaActiveAds(adAccountId, userToken, pageId);
   if (failed) {
     return { ...empty, metaError: true };
   }
