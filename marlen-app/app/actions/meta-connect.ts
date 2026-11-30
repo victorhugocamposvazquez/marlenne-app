@@ -7,6 +7,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { leadsEnabled } from '@/lib/leads-enabled';
 import { metaAppConfigured } from '@/lib/meta-oauth';
 import { subscribePageToLeadgen } from '@/lib/meta-page-subscribe';
+import { metaSaveNeedsMigration, upsertMetaConnection } from '@/lib/meta-connection-save';
 
 export type MetaConnectStatus = {
   enabled: boolean;
@@ -80,16 +81,21 @@ export async function chooseMetaPage(pageId: string) {
     .eq('page_id', pageId)
     .maybeSingle();
   if (error || !choice) return { ok: false as const, error: 'Esa página ya no está disponible. Vuelve a conectar.' };
-  const { error: saveError } = await admin.from('meta_connections').upsert({
+  const saveError = await upsertMetaConnection(admin, {
     salon_id: me.salon_id,
-    page_id: choice.page_id,
-    page_name: choice.page_name,
-    page_access_token: choice.page_access_token,
-    user_access_token: choice.user_access_token,
-    ad_account_id: choice.ad_account_id,
-    ad_account_name: choice.ad_account_name,
+    page_id: choice.page_id as string,
+    page_name: (choice.page_name as string | null) ?? null,
+    page_access_token: choice.page_access_token as string,
+    user_access_token: (choice.user_access_token as string | null) ?? null,
+    ad_account_id: (choice.ad_account_id as string | null) ?? null,
+    ad_account_name: (choice.ad_account_name as string | null) ?? null,
   });
-  if (saveError) return { ok: false as const, error: saveError.message };
+  if (saveError) {
+    const hint = metaSaveNeedsMigration(saveError.message)
+      ? 'Falta una migración en la base de datos. Avisa a OPS y vuelve a conectar.'
+      : saveError.message;
+    return { ok: false as const, error: hint };
+  }
   const token = (choice.page_access_token as string | null)?.trim();
   if (token) await subscribePageToLeadgen(choice.page_id as string, token).catch(() => undefined);
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
@@ -106,5 +112,6 @@ export async function disconnectMetaPage() {
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
   revalidatePath('/ajustes');
   revalidatePath('/ajustes/leads');
+  revalidatePath('/leads');
   return { ok: true as const };
 }

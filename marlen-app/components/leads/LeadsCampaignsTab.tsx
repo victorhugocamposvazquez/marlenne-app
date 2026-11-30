@@ -11,6 +11,7 @@ import {
   parseLeadCampaignPeriod,
   type LeadCampaignPeriod,
 } from '@/lib/leads-campaign-period';
+import LeadsCampaignAdDetail, { type LeadsCampaignAdDetailCtx } from '@/components/leads/LeadsCampaignAdDetail';
 import EmptyState from '@/components/ui/EmptyState';
 import { shallowSet } from '@/hooks/useShallowQuery';
 
@@ -74,6 +75,7 @@ export default function LeadsCampaignsTab({
   const [metaError, setMetaError] = useState(initialMetaError);
   const [openCamp, setOpenCamp] = useState<string | null>(initialCampaigns[0]?.campaignId ?? null);
   const [openAdset, setOpenAdset] = useState<string | null>(null);
+  const [adDetail, setAdDetail] = useState<LeadsCampaignAdDetailCtx | null>(null);
   const [pending, start] = useTransition();
 
   const load = (next: LeadCampaignPeriod) => {
@@ -90,6 +92,7 @@ export default function LeadsCampaignsTab({
   };
 
   return (
+    <>
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-wrap gap-2 px-6 pb-2 pt-1">
         <div className="flex rounded-pill bg-track p-0.5">
@@ -208,37 +211,50 @@ export default function LeadsCampaignsTab({
                         {adsetOpen && (
                           <ul className="mt-2 space-y-2 border-t border-surface-line pt-2">
                             {adset.ads.map(ad => (
-                              <li key={ad.adId} className="flex gap-3 rounded-row bg-surface-soft p-2">
-                                {ad.thumbnailUrl ? (
-                                  <Image
-                                    src={ad.thumbnailUrl}
-                                    alt=""
-                                    width={52}
-                                    height={52}
-                                    unoptimized
-                                    className="h-[52px] w-[52px] shrink-0 rounded-row border border-surface-line object-cover"
-                                  />
-                                ) : (
-                                  <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-row bg-track text-ink-3">
-                                    <Megaphone size={18} aria-hidden />
-                                  </span>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <p className="flex flex-wrap items-center gap-2">
-                                    <span className="truncate text-label font-bold text-ink">{ad.adName}</span>
-                                    <ActivePulse label="Anuncio activo en Meta" />
-                                  </p>
-                                  <MetricsLine slice={ad} />
-                                  {ad.lastAt ? (
-                                    <p className="mt-0.5 text-micro font-medium text-ink-3">
-                                      Último lead: {fmt(ad.lastAt)}
-                                    </p>
+                              <li key={ad.adId}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAdDetail({
+                                      campaignName: camp.campaignName,
+                                      adsetName: adset.adsetName,
+                                      ad,
+                                    })
+                                  }
+                                  className="flex w-full gap-3 rounded-row bg-surface-soft p-2 text-left active:opacity-90"
+                                  aria-label={`Ver anuncio ${ad.adName}`}
+                                >
+                                  {ad.thumbnailUrl ? (
+                                    <Image
+                                      src={ad.thumbnailUrl}
+                                      alt=""
+                                      width={52}
+                                      height={52}
+                                      unoptimized
+                                      className="h-[52px] w-[52px] shrink-0 rounded-row border border-surface-line object-cover"
+                                    />
                                   ) : (
-                                    <p className="mt-0.5 text-micro font-medium text-ink-3">
-                                      Sin leads en este periodo
-                                    </p>
+                                    <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-row bg-track text-ink-3">
+                                      <Megaphone size={18} aria-hidden />
+                                    </span>
                                   )}
-                                </div>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="flex flex-wrap items-center gap-2">
+                                      <span className="truncate text-label font-bold text-ink">{ad.adName}</span>
+                                      <ActivePulse label="Anuncio activo en Meta" />
+                                    </p>
+                                    <MetricsLine slice={ad} />
+                                    {ad.lastAt ? (
+                                      <p className="mt-0.5 text-micro font-medium text-ink-3">
+                                        Último lead: {fmt(ad.lastAt)}
+                                      </p>
+                                    ) : (
+                                      <p className="mt-0.5 text-micro font-medium text-ink-3">
+                                        Sin leads en este periodo
+                                      </p>
+                                    )}
+                                  </div>
+                                </button>
                               </li>
                             ))}
                           </ul>
@@ -253,5 +269,9 @@ export default function LeadsCampaignsTab({
         })}
       </div>
     </div>
+    {adDetail && (
+      <LeadsCampaignAdDetail ctx={adDetail} onClose={() => setAdDetail(null)} />
+    )}
+    </>
   );
 }

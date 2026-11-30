@@ -12,6 +12,11 @@ import {
   pagesFromGraph,
 } from '@/lib/meta-oauth';
 import { subscribePageToLeadgen } from '@/lib/meta-page-subscribe';
+import {
+  insertMetaPageChoices,
+  metaSaveNeedsMigration,
+  upsertMetaConnection,
+} from '@/lib/meta-connection-save';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,7 +103,7 @@ export async function GET(req: Request) {
 
   const admin = createAdminClient();
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
-  const { error } = await admin.from('meta_page_choices').insert(pages.map(page => ({
+  const choiceRows = pages.map(page => ({
     salon_id: me.salon_id,
     page_id: page.id,
     page_name: page.name,
@@ -106,21 +111,20 @@ export async function GET(req: Request) {
     user_access_token: access,
     ad_account_id: account?.id ?? null,
     ad_account_name: account?.name ?? null,
-  })));
-  if (error) return fail('guardar');
+  }));
+  const choiceError = await insertMetaPageChoices(admin, choiceRows);
+  if (choiceError) {
+    console.error('[meta oauth] page_choices', choiceError.message);
+    return fail(metaSaveNeedsMigration(choiceError.message) ? 'migracion' : 'guardar');
+  }
 
   if (pages.length === 1) {
     const page = pages[0];
-    const { error: saveError } = await admin.from('meta_connections').upsert({
-      salon_id: me.salon_id,
-      page_id: page.id,
-      page_name: page.name,
-      page_access_token: page.token,
-      user_access_token: access,
-      ad_account_id: account?.id ?? null,
-      ad_account_name: account?.name ?? null,
-    });
-    if (saveError) return fail('guardar');
+    const saveError = await upsertMetaConnection(admin, choiceRows[0]!);
+    if (saveError) {
+      console.error('[meta oauth] meta_connections', saveError.message);
+      return fail(metaSaveNeedsMigration(saveError.message) ? 'migracion' : 'guardar');
+    }
     await subscribePageToLeadgen(page.id, page.token).catch(() => undefined);
     await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
   }

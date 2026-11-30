@@ -16,10 +16,18 @@ export type LeadStatsSlice = {
   lastAt: string | null;
 };
 
+export type MetaAdCreativeCache = {
+  thumbnailUrl: string | null;
+  headline: string | null;
+  body: string | null;
+};
+
 export type LeadAdInCampaignStats = LeadStatsSlice & {
   adId: string;
   adName: string;
   thumbnailUrl: string | null;
+  headline: string | null;
+  body: string | null;
   /** Siempre true en esta vista (solo ACTIVE en Meta). */
   active: true;
 };
@@ -86,7 +94,7 @@ export function leadStatsByAdId(
 export function mergeActiveCatalogWithLeads(
   catalog: MetaActiveAdNode[],
   leadByAd: Map<string, LeadStatsSlice>,
-  metaThumbs: Record<string, string | null>,
+  metaAds: Record<string, MetaAdCreativeCache>,
 ): LeadCampaignTree[] {
   type Camp = {
     campaignId: string;
@@ -114,12 +122,14 @@ export function mergeActiveCatalogWithLeads(
       camp.adsets.set(node.adsetId, adset);
     }
     const adStats = leadByAd.get(node.adId) ?? emptySlice();
-    const thumb = metaThumbs[node.adId] ?? null;
+    const creative = metaAds[node.adId];
     adset.ads.push({
       ...adStats,
       adId: node.adId,
       adName: node.adName,
-      thumbnailUrl: thumb,
+      thumbnailUrl: creative?.thumbnailUrl ?? null,
+      headline: creative?.headline ?? null,
+      body: creative?.body ?? null,
       active: true,
     });
     addSlice(camp.stats, adStats);

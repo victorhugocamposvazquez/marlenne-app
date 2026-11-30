@@ -1,6 +1,6 @@
 'use client';
 
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { chooseMetaPage, disconnectMetaPage, type MetaConnectStatus } from '@/app/actions/meta-connect';
 
@@ -10,7 +10,9 @@ const ERRORS: Record<string, string> = {
   estado: 'La conexión no cuadra. Vuelve a intentarlo.',
   token: 'Meta no ha devuelto acceso.',
   paginas: 'Esa cuenta no tiene páginas de Facebook.',
-  guardar: 'No se ha podido guardar la página.',
+  guardar: 'No se ha podido guardar la página. Vuelve a pulsar Actualizar conexión; si sigue, avisa a OPS.',
+  migracion:
+    'Falta aplicar la migración de Meta en la base de datos (token de anuncios). Avisa a OPS con «20261130140000_meta_user_token», luego Actualizar conexión.',
 };
 
 export default function MetaConnectCard({
@@ -24,7 +26,9 @@ export default function MetaConnectCard({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [chooseError, setChooseError] = useState<string | null>(null);
   const notice = error ? ERRORS[error] ?? 'No se ha podido conectar.' : null;
+  const connected = Boolean(status.pageId);
 
   if (!status.enabled) {
     return (
@@ -37,6 +41,7 @@ export default function MetaConnectCard({
   return (
     <div className="flex flex-col gap-4">
       {notice && <p className="text-label font-semibold text-danger-fg">{notice}</p>}
+      {chooseError && <p className="text-label font-semibold text-danger-fg">{chooseError}</p>}
       {!status.configured && (
         <p className="text-body leading-snug text-ink-2">
           Faltan los anuncios: el servidor aún no tiene el id y el secreto de la app de Meta. Puedes dar de alta leads a mano en la bandeja.
@@ -44,7 +49,7 @@ export default function MetaConnectCard({
       )}
       {status.configured && !status.pageId && (
         <p className="text-body leading-snug text-ink-2">
-          Faltan los anuncios. Conecta la página de Facebook para que los formularios entren solos. Mientras, el alta manual sigue en la bandeja.
+          Conecta con Facebook para que los formularios entren solos y para ver anuncios activos en Campañas.
         </p>
       )}
       {status.pageId && (
@@ -52,6 +57,9 @@ export default function MetaConnectCard({
           <p className="text-body font-bold">{status.pageName || 'Página conectada'}</p>
           <p className="mt-1 text-label text-ink-2">
             {status.adAccountName || status.adAccountId || 'Sin cuenta publicitaria'}
+          </p>
+          <p className="mt-2 text-micro font-medium text-ink-3">
+            Si cambias permisos en Meta o la pestaña Campañas pide reconectar, usa <strong>Actualizar conexión</strong>.
           </p>
         </div>
       )}
@@ -64,8 +72,10 @@ export default function MetaConnectCard({
               type="button"
               disabled={pending}
               onClick={() => start(async () => {
+                setChooseError(null);
                 const res = await chooseMetaPage(choice.id);
                 if (res.ok) router.refresh();
+                else setChooseError(res.error ?? 'No se ha podido guardar la página.');
               })}
               className="min-h-[48px] rounded-row bg-surface-soft px-4 text-left text-body font-bold"
             >
@@ -83,9 +93,9 @@ export default function MetaConnectCard({
             href={oauthStartUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[48px] items-center justify-center rounded-pill bg-ink px-4 text-body font-bold text-white no-underline"
+            className="inline-flex min-h-[48px] w-full items-center justify-center rounded-pill bg-ink px-4 text-body font-bold text-white no-underline"
           >
-            {status.pageId ? 'Conectar otra página' : 'Conectar página de Facebook'}
+            {connected ? 'Actualizar conexión' : 'Reconectar con Facebook'}
           </a>
         </>
       )}
@@ -94,12 +104,13 @@ export default function MetaConnectCard({
           type="button"
           disabled={pending}
           onClick={() => start(async () => {
+            setChooseError(null);
             await disconnectMetaPage();
             router.refresh();
           })}
-          className="min-h-[44px] text-label font-bold text-ink-2"
+          className="min-h-[44px] text-label font-bold text-ink-2 underline"
         >
-          Quitar la página
+          Desconectar
         </button>
       )}
     </div>

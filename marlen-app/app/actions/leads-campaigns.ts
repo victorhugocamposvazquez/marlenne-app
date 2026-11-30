@@ -9,6 +9,7 @@ import {
   leadStatsByAdId,
   mergeActiveCatalogWithLeads,
   type LeadCampaignTree,
+  type MetaAdCreativeCache,
 } from '@/lib/leads-campaign-merge';
 import type { LeadCampaignRow } from '@/lib/leads-campaign-stats';
 import {
@@ -85,25 +86,37 @@ export async function listLeadCampaignStats(
   }
 
   const adIds = [...new Set(catalog.map(a => a.adId))];
-  const metaThumbs: Record<string, string | null> = {};
+  const metaAds: Record<string, MetaAdCreativeCache> = {};
   if (adIds.length) {
     const { data: ads } = await sb
       .from('meta_ads')
-      .select('ad_id, thumbnail_url')
+      .select('ad_id, thumbnail_url, headline, body')
       .eq('salon_id', me.salon_id)
       .in('ad_id', adIds);
     for (const row of ads ?? []) {
       const id = (row.ad_id as string | null)?.trim();
-      if (id) metaThumbs[id] = (row.thumbnail_url as string | null) ?? null;
+      if (!id) continue;
+      metaAds[id] = {
+        thumbnailUrl: (row.thumbnail_url as string | null) ?? null,
+        headline: (row.headline as string | null) ?? null,
+        body: (row.body as string | null) ?? null,
+      };
     }
     for (const row of rows) {
       const id = row.ad_id?.trim();
-      if (id && !metaThumbs[id] && row.thumbnail_url?.trim()) {
-        metaThumbs[id] = row.thumbnail_url.trim();
+      if (!id) continue;
+      const cur = metaAds[id] ?? {
+        thumbnailUrl: null,
+        headline: null,
+        body: null,
+      };
+      if (!cur.thumbnailUrl && row.thumbnail_url?.trim()) {
+        cur.thumbnailUrl = row.thumbnail_url.trim();
       }
+      metaAds[id] = cur;
     }
   }
 
-  const campaigns = mergeActiveCatalogWithLeads(catalog, leadByAd, metaThumbs);
+  const campaigns = mergeActiveCatalogWithLeads(catalog, leadByAd, metaAds);
   return { period, campaigns, needsReconnect: false, metaError: false };
 }
