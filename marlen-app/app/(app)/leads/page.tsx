@@ -2,10 +2,16 @@ import LeadsView from '@/components/leads/LeadsView';
 
 export const dynamic = 'force-dynamic';
 import { listLeadGroupNames, listLeadsPage, listTrashedLeads } from '@/app/actions/leads';
+import { listLeadCampaignStats } from '@/app/actions/leads-campaigns';
 import { leadsDesk } from '@/lib/leads-desk';
+import { parseLeadCampaignPeriod } from '@/lib/leads-campaign-period';
 
-export default async function LeadsPage() {
-  const { on, listGroup } = await leadsDesk();
+export default async function LeadsPage({
+  searchParams,
+}: {
+  searchParams?: { period?: string };
+}) {
+  const { on, listGroup, me } = await leadsDesk();
   if (!on) {
     return (
       <div className="flex flex-1 flex-col justify-center px-6">
@@ -16,10 +22,13 @@ export default async function LeadsPage() {
       </div>
     );
   }
-  const [page, groupNames, trash] = await Promise.all([
+  const isAdmin = me.role === 'admin';
+  const period = parseLeadCampaignPeriod(searchParams?.period ?? null);
+  const [page, groupNames, trash, campaignStats] = await Promise.all([
     listLeadsPage(),
     listLeadGroupNames(listGroup),
     listTrashedLeads(),
+    isAdmin ? listLeadCampaignStats(period) : Promise.resolve({ period, campaigns: [] }),
   ]);
   return (
     <LeadsView
@@ -29,6 +38,9 @@ export default async function LeadsPage() {
       groupNames={groupNames}
       trashLeads={trash.rows}
       trashHasMore={trash.hasMore}
+      isAdmin={isAdmin}
+      initialCampaigns={campaignStats.campaigns}
+      initialCampaignPeriod={campaignStats.period}
     />
   );
 }

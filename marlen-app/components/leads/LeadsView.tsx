@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ChevronDown, MessageCircle, Phone, Plus, Search, Trash2, UserRound } from 'lucide-react';
 import {
   createManualLead,
@@ -21,6 +21,10 @@ import FilterDropdown from '@/components/ui/FilterDropdown';
 import PageHeading from '@/components/ui/PageHeading';
 import { HeaderIconButton, screenHeaderCls } from '@/components/ui/ScreenHeader';
 import { leadTagsSummary, leadTone } from '@/lib/leads';
+import type { LeadCampaignAggregate } from '@/lib/leads-campaign-stats';
+import { parseLeadCampaignPeriod, type LeadCampaignPeriod } from '@/lib/leads-campaign-period';
+import { shallowSet } from '@/hooks/useShallowQuery';
+import LeadsCampaignsTab from '@/components/leads/LeadsCampaignsTab';
 
 const TONE = {
   none: { bg: '#F2F2F7', ink: '#6E6B7B' },
@@ -53,6 +57,9 @@ export default function LeadsView({
   groupNames,
   trashLeads: initialTrash,
   trashHasMore: initialTrashHasMore,
+  isAdmin = false,
+  initialCampaigns = [],
+  initialCampaignPeriod = '7d',
 }: {
   leads: LeadRow[];
   hasMore: boolean;
@@ -60,8 +67,13 @@ export default function LeadsView({
   groupNames: string[];
   trashLeads: LeadTrashRow[];
   trashHasMore: boolean;
+  isAdmin?: boolean;
+  initialCampaigns?: LeadCampaignAggregate[];
+  initialCampaignPeriod?: LeadCampaignPeriod;
 }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const section = isAdmin && searchParams.get('section') === 'campaigns' ? 'campaigns' : 'inbox';
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['id']>('todas');
   const [campaignFilter, setCampaignFilter] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -82,6 +94,7 @@ export default function LeadsView({
   const [trashPending, startTrash] = useTransition();
   const leads = rows;
   const filtersReady = useRef(false);
+  const urlFilterApplied = useRef(false);
   const fetchListRef = useRef<(before?: string | null) => void>(() => undefined);
 
   const buildFilters = useCallback(
@@ -155,8 +168,13 @@ export default function LeadsView({
   }, [initialTrash, initialTrashHasMore]);
 
   useEffect(() => {
-    setCampaignFilter(null);
-  }, [listGroup]);
+    if (urlFilterApplied.current) return;
+    const fromUrl = (listGroup === 'ad' ? searchParams.get('ad') : searchParams.get('campaign'))?.trim();
+    if (fromUrl) {
+      setCampaignFilter(fromUrl);
+      urlFilterApplied.current = true;
+    }
+  }, [listGroup, searchParams]);
 
   useEffect(() => {
     if (!filtersReady.current) {
@@ -227,15 +245,48 @@ export default function LeadsView({
     });
   };
 
+  const campaignPeriod = parseLeadCampaignPeriod(searchParams.get('period') ?? initialCampaignPeriod);
+
   return (
     <div className="flex h-0 min-h-0 flex-1 flex-col overflow-hidden">
       <header className={screenHeaderCls}>
-        <PageHeading title="Leads" subtitle={leads.length === 1 ? '1 ficha' : `${leads.length} fichas`}>
-          <HeaderIconButton label="Nuevo lead" onClick={() => setAdding(v => !v)}>
-            <Plus size={22} strokeWidth={2.2} />
-          </HeaderIconButton>
+        <PageHeading
+          title="Leads"
+          subtitle={
+            section === 'campaigns'
+              ? 'Campañas y anuncios'
+              : leads.length === 1 ? '1 ficha' : `${leads.length} fichas`
+          }
+        >
+          {section === 'inbox' && (
+            <HeaderIconButton label="Nuevo lead" onClick={() => setAdding(v => !v)}>
+              <Plus size={22} strokeWidth={2.2} />
+            </HeaderIconButton>
+          )}
         </PageHeading>
-        {adding && (
+        {isAdmin && (
+          <div className="mt-2 flex rounded-pill bg-track p-0.5">
+            <button
+              type="button"
+              onClick={() => shallowSet({ section: null, period: null })}
+              className={`h-9 flex-1 rounded-pill px-3 text-[13px] font-bold ${
+                section === 'inbox' ? 'bg-ink text-white' : 'text-ink-2'
+              }`}
+            >
+              Bandeja
+            </button>
+            <button
+              type="button"
+              onClick={() => shallowSet({ section: 'campaigns' })}
+              className={`h-9 flex-1 rounded-pill px-3 text-[13px] font-bold ${
+                section === 'campaigns' ? 'bg-ink text-white' : 'text-ink-2'
+              }`}
+            >
+              Campañas
+            </button>
+          </div>
+        )}
+        {section === 'campaigns' && isAdmin ? null : adding && (
           <form
             className="mt-3 flex flex-col gap-2"
             onSubmit={e => { e.preventDefault(); saveNew(); }}
@@ -272,6 +323,8 @@ export default function LeadsView({
             </button>
           </form>
         )}
+        {section === 'campaigns' ? null : (
+        <>
         <div className="mt-2 flex h-11 items-center gap-2 rounded-field bg-surface-soft px-3">
           <Search size={17} className="shrink-0 text-ink-3" strokeWidth={2.2} aria-hidden />
           <input
@@ -303,8 +356,17 @@ export default function LeadsView({
             />
           )}
         </div>
+        </>
+        )}
       </header>
 
+      {section === 'campaigns' && isAdmin ? (
+        <LeadsCampaignsTab
+          listGroup={listGroup}
+          initialPeriod={campaignPeriod}
+          initialCampaigns={initialCampaigns}
+        />
+      ) : (
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-fab pt-1" data-no-pull>
         {listPending && leads.length === 0 && (
           <p className="mt-4 text-label font-medium text-ink-2">Cargando…</p>
@@ -460,6 +522,7 @@ export default function LeadsView({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
