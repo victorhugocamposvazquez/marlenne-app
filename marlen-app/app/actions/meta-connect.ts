@@ -105,7 +105,11 @@ export async function chooseMetaPage(pageId: string) {
   let adAccountId = (choice.ad_account_id as string | null) ?? null;
   let adAccountName = (choice.ad_account_name as string | null) ?? null;
   if (!adAccountId?.trim() && userTok) {
-    const resolved = await resolveMetaAdAccount(pageId, userTok);
+    const resolved = await resolveMetaAdAccount(
+      pageId,
+      userTok,
+      (choice.page_name as string | null) ?? null,
+    );
     adAccountId = resolved?.id ?? null;
     adAccountName = resolved?.name ?? null;
   }

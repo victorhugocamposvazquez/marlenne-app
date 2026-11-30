@@ -51,7 +51,7 @@ export function adCreativePageId(row: GraphAd): string | null {
 export function adBelongsToFacebookPage(row: GraphAd, pageId: string | null | undefined): boolean {
   if (!pageId?.trim()) return true;
   const pid = adCreativePageId(row);
-  if (!pid) return false;
+  if (!pid) return true;
   return pid === pageId.trim();
 }
 

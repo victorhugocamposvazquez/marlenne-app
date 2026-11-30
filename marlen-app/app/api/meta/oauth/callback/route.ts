@@ -21,6 +21,7 @@ import { metaTokenHasAdsRead, resolveMetaAdAccount } from '@/lib/meta-ad-account
 export const dynamic = 'force-dynamic';
 
 const STATE_COOKIE = 'meta_oauth_state';
+const MODE_COOKIE = 'meta_oauth_mode';
 
 function originOf(req: Request) {
   const url = new URL(req.url);
@@ -108,7 +109,7 @@ export async function GET(req: Request) {
   await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
   const choiceRows = await Promise.all(
     pages.map(async page => {
-      const account = await resolveMetaAdAccount(page.id, access);
+      const account = await resolveMetaAdAccount(page.id, access, page.name);
       return {
         salon_id: me.salon_id,
         page_id: page.id,
@@ -126,7 +127,9 @@ export async function GET(req: Request) {
     return fail(metaSaveNeedsMigration(choiceError.message) ? 'migracion' : 'guardar');
   }
 
-  if (pages.length === 1) {
+  const forcePick = cookies().get(MODE_COOKIE)?.value === 'pick';
+  const canAutoSave = pages.length === 1 && !forcePick;
+  if (canAutoSave) {
     const page = pages[0];
     const saveError = await upsertMetaConnection(admin, choiceRows[0]!);
     if (saveError) {
@@ -135,6 +138,8 @@ export async function GET(req: Request) {
     }
     await subscribePageToLeadgen(page.id, page.token).catch(() => undefined);
     await admin.from('meta_page_choices').delete().eq('salon_id', me.salon_id);
+  } else if (forcePick && pages.length === 1) {
+    back.searchParams.set('warn', 'elige_pagina');
   }
 
   if (!choiceRows.some(r => r.ad_account_id)) {
@@ -143,5 +148,6 @@ export async function GET(req: Request) {
 
   const res = NextResponse.redirect(back);
   res.cookies.set(STATE_COOKIE, '', { path: '/', maxAge: 0 });
+  res.cookies.set(MODE_COOKIE, '', { path: '/', maxAge: 0 });
   return res;
 }

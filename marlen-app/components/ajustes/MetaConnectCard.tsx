@@ -22,6 +22,8 @@ const ERRORS: Record<string, string> = {
 const WARNS: Record<string, string> = {
   ads_cuenta:
     'Página conectada, pero no encontramos cuenta publicitaria. Si usas Campañas, revisa en Meta Business que tu usuario tenga acceso a la cuenta de anuncios y vuelve a Actualizar conexión.',
+  elige_pagina:
+    'Confirma la página del centro tocando su nombre abajo (debe ser la de los leads, p. ej. Tere Anllo, no otra marca).',
 };
 
 export default function MetaConnectCard({
@@ -80,9 +82,13 @@ export default function MetaConnectCard({
           </p>
         </div>
       )}
-      {status.choices.length > 0 && !status.pageId && (
+      {status.choices.length > 0 && (
         <div className="flex flex-col gap-2">
-          <p className="text-label font-bold text-ink-2">Elige una página. En esta versión el centro usa una.</p>
+          <p className="text-label font-bold text-ink-2">
+            {status.pageId
+              ? 'Elige la página del centro (la que recibe los leads).'
+              : 'Elige una página. En esta versión el centro usa una.'}
+          </p>
           {status.choices.map(choice => (
             <button
               key={choice.id}

@@ -105,6 +105,7 @@ test('adBelongsToFacebookPage excluye otra página', () => {
     ),
     true,
   );
+  assert.equal(adBelongsToFacebookPage({}, 'tere'), true);
 });
 
 test('mergeActiveCatalogWithLeads muestra anuncios sin leads', () => {

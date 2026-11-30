@@ -75,14 +75,15 @@ export async function listLeadCampaignStats(
     const admin = createAdminClient();
     const { data: conn } = await admin
       .from('meta_connections')
-      .select('user_access_token, ad_account_id, page_id')
+      .select('user_access_token, ad_account_id, page_id, page_name')
       .eq('salon_id', me.salon_id)
       .maybeSingle();
     userToken = (conn?.user_access_token as string | null)?.trim() || null;
     adAccountId = (conn?.ad_account_id as string | null)?.trim() || null;
     pageId = (conn?.page_id as string | null)?.trim() || null;
+    const pageName = (conn?.page_name as string | null) ?? null;
     if (userToken && pageId) {
-      const resolved = await resolveMetaAdAccount(pageId, userToken);
+      const resolved = await resolveMetaAdAccount(pageId, userToken, pageName);
       if (resolved?.id) {
         if (resolved.id !== adAccountId) {
           adAccountId = resolved.id;
@@ -94,6 +95,8 @@ export async function listLeadCampaignStats(
             })
             .eq('salon_id', me.salon_id);
         }
+      } else if (!adAccountId) {
+        adAccountId = null;
       }
     }
   } catch {

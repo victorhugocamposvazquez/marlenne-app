@@ -7,6 +7,7 @@ import { metaAppConfigured, metaAuthUrl, metaOAuthOrigin, metaOrigin, metaRedire
 export const dynamic = 'force-dynamic';
 
 const STATE_COOKIE = 'meta_oauth_state';
+const MODE_COOKIE = 'meta_oauth_mode';
 
 function originOf(req: Request) {
   const url = new URL(req.url);
@@ -64,5 +65,16 @@ export async function GET(req: Request) {
     path: '/',
     maxAge: 600,
   });
+  if (rerequest) {
+    res.cookies.set(MODE_COOKIE, 'pick', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 600,
+    });
+  } else {
+    res.cookies.set(MODE_COOKIE, '', { path: '/', maxAge: 0 });
+  }
   return res;
 }
