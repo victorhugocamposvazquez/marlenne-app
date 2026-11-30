@@ -21,7 +21,7 @@ import FilterDropdown from '@/components/ui/FilterDropdown';
 import PageHeading from '@/components/ui/PageHeading';
 import { HeaderIconButton, screenHeaderCls } from '@/components/ui/ScreenHeader';
 import { leadTagsSummary, leadTone } from '@/lib/leads';
-import type { LeadCampaignAggregate } from '@/lib/leads-campaign-stats';
+import type { LeadCampaignTree } from '@/lib/leads-campaign-merge';
 import { parseLeadCampaignPeriod, type LeadCampaignPeriod } from '@/lib/leads-campaign-period';
 import { shallowSet } from '@/hooks/useShallowQuery';
 import LeadsCampaignsTab from '@/components/leads/LeadsCampaignsTab';
@@ -60,6 +60,8 @@ export default function LeadsView({
   isAdmin = false,
   initialCampaigns = [],
   initialCampaignPeriod = '7d',
+  initialCampaignsNeedsReconnect = false,
+  initialCampaignsMetaError = false,
 }: {
   leads: LeadRow[];
   hasMore: boolean;
@@ -68,8 +70,10 @@ export default function LeadsView({
   trashLeads: LeadTrashRow[];
   trashHasMore: boolean;
   isAdmin?: boolean;
-  initialCampaigns?: LeadCampaignAggregate[];
+  initialCampaigns?: LeadCampaignTree[];
   initialCampaignPeriod?: LeadCampaignPeriod;
+  initialCampaignsNeedsReconnect?: boolean;
+  initialCampaignsMetaError?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -362,9 +366,10 @@ export default function LeadsView({
 
       {section === 'campaigns' && isAdmin ? (
         <LeadsCampaignsTab
-          listGroup={listGroup}
           initialPeriod={campaignPeriod}
           initialCampaigns={initialCampaigns}
+          initialNeedsReconnect={initialCampaignsNeedsReconnect}
+          initialMetaError={initialCampaignsMetaError}
         />
       ) : (
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-fab pt-1" data-no-pull>

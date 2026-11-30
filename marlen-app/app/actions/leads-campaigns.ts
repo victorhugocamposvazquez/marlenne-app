@@ -2,12 +2,15 @@
 
 import { requireRole } from '@/lib/require-session';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { leadsEnabled } from '@/lib/leads-enabled';
+import { fetchMetaActiveAds } from '@/lib/meta-active-catalog';
 import {
-  aggregateLeadCampaigns,
-  type LeadCampaignAggregate,
-  type LeadCampaignRow,
-} from '@/lib/leads-campaign-stats';
+  leadStatsByAdId,
+  mergeActiveCatalogWithLeads,
+  type LeadCampaignTree,
+} from '@/lib/leads-campaign-merge';
+import type { LeadCampaignRow } from '@/lib/leads-campaign-stats';
 import {
   parseLeadCampaignPeriod,
   type LeadCampaignPeriod,
@@ -16,20 +19,18 @@ import {
 const ROW_SELECT =
   'campaign_id, campaign_name, ad_id, ad_name, last_channel, client_id, created_at, thumbnail_url';
 
-export async function listLeadCampaignStats(
-  periodInput?: string | null,
-): Promise<{ period: LeadCampaignPeriod; campaigns: LeadCampaignAggregate[] }> {
-  const me = await requireRole('admin');
-  const period = parseLeadCampaignPeriod(periodInput);
-  const on = await leadsEnabled(me.salon_id);
-  if (!on) return { period, campaigns: [] };
+export type LeadCampaignStatsResult = {
+  period: LeadCampaignPeriod;
+  campaigns: LeadCampaignTree[];
+  needsReconnect: boolean;
+  metaError: boolean;
+};
 
-  const sb = createClient();
+async function loadLeadsForStats(sb: ReturnType<typeof createClient>, salonId: string) {
   let query = sb
     .from('leads')
     .select(ROW_SELECT)
-    .eq('salon_id', me.salon_id)
-    .or('campaign_id.not.is.null,campaign_name.not.is.null,ad_id.not.is.null,ad_name.not.is.null')
+    .eq('salon_id', salonId)
     .order('created_at', { ascending: false });
 
   let { data, error } = await query.is('deleted_at', null);
@@ -37,12 +38,53 @@ export async function listLeadCampaignStats(
     ({ data, error } = await query);
   }
   if (error) {
-    if (/relation .*leads/i.test(error.message)) return { period, campaigns: [] };
+    if (/relation .*leads/i.test(error.message)) return [] as LeadCampaignRow[];
     throw new Error(error.message);
   }
+  return (data ?? []) as LeadCampaignRow[];
+}
 
-  const rows = (data ?? []) as LeadCampaignRow[];
-  const adIds = [...new Set(rows.map(r => r.ad_id?.trim()).filter(Boolean))] as string[];
+export async function listLeadCampaignStats(
+  periodInput?: string | null,
+): Promise<LeadCampaignStatsResult> {
+  const me = await requireRole('admin');
+  const period = parseLeadCampaignPeriod(periodInput);
+  const empty: LeadCampaignStatsResult = { period, campaigns: [], needsReconnect: false, metaError: false };
+  const on = await leadsEnabled(me.salon_id);
+  if (!on) return empty;
+
+  const sb = createClient();
+  const rows = await loadLeadsForStats(sb, me.salon_id);
+  const leadByAd = leadStatsByAdId(rows, period);
+
+  let userToken: string | null = null;
+  let adAccountId: string | null = null;
+  try {
+    const admin = createAdminClient();
+    const { data: conn } = await admin
+      .from('meta_connections')
+      .select('user_access_token, ad_account_id')
+      .eq('salon_id', me.salon_id)
+      .maybeSingle();
+    userToken = (conn?.user_access_token as string | null)?.trim() || null;
+    adAccountId = (conn?.ad_account_id as string | null)?.trim() || null;
+  } catch {
+    userToken = null;
+  }
+
+  if (!userToken || !adAccountId) {
+    return { ...empty, needsReconnect: true };
+  }
+
+  const { nodes: catalog, failed } = await fetchMetaActiveAds(adAccountId, userToken);
+  if (failed) {
+    return { ...empty, metaError: true };
+  }
+  if (!catalog.length) {
+    return empty;
+  }
+
+  const adIds = [...new Set(catalog.map(a => a.adId))];
   const metaThumbs: Record<string, string | null> = {};
   if (adIds.length) {
     const { data: ads } = await sb
@@ -54,8 +96,14 @@ export async function listLeadCampaignStats(
       const id = (row.ad_id as string | null)?.trim();
       if (id) metaThumbs[id] = (row.thumbnail_url as string | null) ?? null;
     }
+    for (const row of rows) {
+      const id = row.ad_id?.trim();
+      if (id && !metaThumbs[id] && row.thumbnail_url?.trim()) {
+        metaThumbs[id] = row.thumbnail_url.trim();
+      }
+    }
   }
 
-  const campaigns = aggregateLeadCampaigns(rows, period, metaThumbs);
-  return { period, campaigns };
+  const campaigns = mergeActiveCatalogWithLeads(catalog, leadByAd, metaThumbs);
+  return { period, campaigns, needsReconnect: false, metaError: false };
 }

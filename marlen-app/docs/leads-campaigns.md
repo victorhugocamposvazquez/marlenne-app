@@ -1,22 +1,19 @@
-# Leads — pestaña Campañas (fase 1)
+# Leads — pestaña Campañas
 
 ## Qué hay
 
 - En `/leads`, solo **admin**: pestaña **Campañas** junto a **Bandeja**.
-- Métricas desde la tabla `leads` (sin papelera): totales, sin tocar / llamado / WhatsApp, convertidos a clienta.
-- Periodos: Hoy, 7 días, 30 días, Todo.
-- Desglose por anuncio (miniatura de `meta_ads` o del lead).
-- Enlace a la bandeja con filtro por campaña o anuncio (`?section=inbox&campaign=…` o `&ad=…`).
+- Árbol desde Meta: **campaña → conjunto → anuncio**, solo si los tres están **ACTIVE**.
+- Punto verde pulsante en cada nivel activo.
+- Métricas de leads (Marlén) en el periodo elegido: pueden ser **0**; el anuncio sigue visible si está activo en Meta.
+- Periodos: Hoy, 7 días, 30 días, Todo (afectan solo a los contadores de leads).
 
-“Primer lead en Marlén” = fecha del lead más antiguo de esa campaña (histórico). No es la fecha de inicio del anuncio en Meta.
+## Reconectar Meta
 
-## Fase 2 (gasto y conjuntos)
+Tras desplegar token de usuario, conviene **volver a conectar Facebook** en Ajustes → Leads una vez (guarda `user_access_token` para `ads_read`).
 
-Pendiente cuando toque:
+## Fase 2 (gasto)
 
-1. Persistir token de usuario Meta (OAuth) además del token de página.
-2. Campos `adset_id` / `adset_name` en `leads` si Graph los expone.
-3. Sync Marketing API: campañas, conjuntos, anuncios (`effective_status`), **insights** (`spend`, acciones lead).
-4. Cache opcional `meta_ads_insights` y UI con CPL, presupuesto diario y enlace a Ads Manager.
+Pendiente: insights (`spend`), CPL, fechas de inicio en Meta, cache `meta_ads_insights`.
 
-Código: `app/actions/leads-campaigns.ts`, `lib/leads-campaign-stats.ts`, `components/leads/LeadsCampaignsTab.tsx`.
+Código: `lib/meta-active-catalog.ts`, `lib/leads-campaign-merge.ts`, `app/actions/leads-campaigns.ts`, `components/leads/LeadsCampaignsTab.tsx`.

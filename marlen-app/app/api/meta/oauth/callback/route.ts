@@ -103,6 +103,7 @@ export async function GET(req: Request) {
     page_id: page.id,
     page_name: page.name,
     page_access_token: page.token,
+    user_access_token: access,
     ad_account_id: account?.id ?? null,
     ad_account_name: account?.name ?? null,
   })));
@@ -115,6 +116,7 @@ export async function GET(req: Request) {
       page_id: page.id,
       page_name: page.name,
       page_access_token: page.token,
+      user_access_token: access,
       ad_account_id: account?.id ?? null,
       ad_account_name: account?.name ?? null,
     });

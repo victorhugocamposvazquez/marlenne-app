@@ -5,13 +5,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronDown, Megaphone } from 'lucide-react';
 import { listLeadCampaignStats } from '@/app/actions/leads-campaigns';
-import type { LeadCampaignAggregate } from '@/lib/leads-campaign-stats';
+import type { LeadCampaignTree } from '@/lib/leads-campaign-merge';
 import {
   LEAD_CAMPAIGN_PERIODS,
   parseLeadCampaignPeriod,
   type LeadCampaignPeriod,
 } from '@/lib/leads-campaign-period';
-import type { LeadsListGroup } from '@/lib/leads-list-group';
 import EmptyState from '@/components/ui/EmptyState';
 import { shallowSet } from '@/hooks/useShallowQuery';
 
@@ -21,32 +20,60 @@ function fmt(iso: string | null) {
     timeZone: 'Europe/Madrid',
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   });
 }
 
-function inboxHref(group: string, listGroup: LeadsListGroup) {
-  const p = new URLSearchParams();
-  p.set('section', 'inbox');
-  if (listGroup === 'ad') p.set('ad', group);
-  else p.set('campaign', group);
-  return `/leads?${p.toString()}`;
+function ActivePulse({ label }: { label: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5" title={label} aria-label={label}>
+      <span className="relative flex h-2.5 w-2.5">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#22C55E] opacity-70" />
+        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#16A34A]" />
+      </span>
+      <span className="text-micro font-bold uppercase tracking-wide text-[#16A34A]">Activo</span>
+    </span>
+  );
+}
+
+function MetricsLine({ slice }: { slice: { total: number; none: number; call: number; whatsapp: number; converted: number } }) {
+  return (
+    <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-caption font-semibold text-ink-2">
+      <span>{slice.total} leads</span>
+      <span>·</span>
+      <span>{slice.none} sin tocar</span>
+      <span>·</span>
+      <span>{slice.call} llamados</span>
+      <span>·</span>
+      <span>{slice.whatsapp} WA</span>
+      {slice.converted > 0 && (
+        <>
+          <span>·</span>
+          <span>{slice.converted} clientas</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 export default function LeadsCampaignsTab({
-  listGroup,
   initialPeriod,
   initialCampaigns,
+  initialNeedsReconnect,
+  initialMetaError,
 }: {
-  listGroup: LeadsListGroup;
   initialPeriod: LeadCampaignPeriod;
-  initialCampaigns: LeadCampaignAggregate[];
+  initialCampaigns: LeadCampaignTree[];
+  initialNeedsReconnect: boolean;
+  initialMetaError: boolean;
 }) {
   const [period, setPeriod] = useState(initialPeriod);
   const [campaigns, setCampaigns] = useState(initialCampaigns);
-  const [open, setOpen] = useState<string | null>(initialCampaigns[0]?.campaignName ?? null);
+  const [needsReconnect, setNeedsReconnect] = useState(initialNeedsReconnect);
+  const [metaError, setMetaError] = useState(initialMetaError);
+  const [openCamp, setOpenCamp] = useState<string | null>(initialCampaigns[0]?.campaignId ?? null);
+  const [openAdset, setOpenAdset] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   const load = (next: LeadCampaignPeriod) => {
@@ -54,7 +81,10 @@ export default function LeadsCampaignsTab({
     start(async () => {
       const res = await listLeadCampaignStats(next);
       setCampaigns(res.campaigns);
-      setOpen(res.campaigns[0]?.campaignName ?? null);
+      setNeedsReconnect(res.needsReconnect);
+      setMetaError(res.metaError);
+      setOpenCamp(res.campaigns[0]?.campaignId ?? null);
+      setOpenAdset(null);
       shallowSet({ section: 'campaigns', period: next === '7d' ? null : next });
     });
   };
@@ -78,19 +108,20 @@ export default function LeadsCampaignsTab({
           ))}
         </div>
         <p className="w-full text-caption font-medium text-ink-3">
-          Gasto y estado en Meta: fase 2. Aquí solo leads registrados en Marlén.
+          Solo anuncios <span className="font-bold text-[#16A34A]">activos</span> en Meta. Los leads del periodo van debajo de cada anuncio (pueden ser 0).
         </p>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-fab pt-1" data-no-pull>
-        {pending && campaigns.length === 0 && (
+        {pending && campaigns.length === 0 && !needsReconnect && (
           <p className="mt-4 text-label font-medium text-ink-2">Cargando…</p>
         )}
-        {!pending && campaigns.length === 0 && (
+
+        {needsReconnect && (
           <EmptyState
             icon={Megaphone}
-            title="Ninguna campaña con leads en este periodo."
-            hint="Importa desde Facebook en Ajustes → Leads, o amplía el periodo."
+            title="Falta permiso de anuncios en Meta."
+            hint="Vuelve a conectar Facebook en Ajustes → Leads (una vez) para ver campañas, conjuntos y anuncios activos."
             action={(
               <Link href="/ajustes/leads" className="text-label font-bold text-v-d underline">
                 Ir a Ajustes → Leads
@@ -99,88 +130,122 @@ export default function LeadsCampaignsTab({
           />
         )}
 
+        {!needsReconnect && metaError && (
+          <EmptyState
+            icon={Megaphone}
+            title="No pudimos leer la cuenta publicitaria."
+            hint="Revisa que la cuenta siga vinculada y que el token no haya caducado. Reconecta si hace falta."
+            action={(
+              <Link href="/ajustes/leads" className="text-label font-bold text-v-d underline">
+                Ajustes → Leads
+              </Link>
+            )}
+          />
+        )}
+
+        {!pending && !needsReconnect && !metaError && campaigns.length === 0 && (
+          <EmptyState
+            icon={Megaphone}
+            title="Ningún anuncio activo ahora mismo."
+            hint="En Meta solo se listan campañas, conjuntos y anuncios con estado ACTIVE."
+          />
+        )}
+
         {campaigns.map(camp => {
-          const expanded = open === camp.campaignName;
-          const filterName = listGroup === 'ad' && camp.ads[0]
-            ? camp.ads[0].adName
-            : camp.campaignName;
+          const campOpen = openCamp === camp.campaignId;
           return (
-            <article key={`${camp.campaignId ?? ''}:${camp.campaignName}`} className="mt-2 rounded-row bg-surface-soft p-3.5">
+            <article key={camp.campaignId} className="mt-2 rounded-row bg-surface-soft p-3.5">
               <button
                 type="button"
                 className="flex w-full items-start gap-2 text-left"
-                onClick={() => setOpen(expanded ? null : camp.campaignName)}
+                onClick={() => setOpenCamp(campOpen ? null : camp.campaignId)}
               >
                 <ChevronDown
                   size={18}
-                  className={`mt-0.5 shrink-0 text-ink-3 transition ${expanded ? '' : '-rotate-90'}`}
+                  className={`mt-0.5 shrink-0 text-ink-3 transition ${campOpen ? '' : '-rotate-90'}`}
                   aria-hidden
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body font-bold text-ink">{camp.campaignName}</span>
-                  <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-caption font-semibold text-ink-2">
-                    <span>{camp.total} leads</span>
-                    <span>·</span>
-                    <span>{camp.none} sin tocar</span>
-                    <span>·</span>
-                    <span>{camp.call} llamados</span>
-                    <span>·</span>
-                    <span>{camp.whatsapp} WA</span>
-                    {camp.converted > 0 && (
-                      <>
-                        <span>·</span>
-                        <span>{camp.converted} clientas</span>
-                      </>
-                    )}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-body font-bold text-ink">{camp.campaignName}</span>
+                    <ActivePulse label="Campaña activa en Meta" />
                   </span>
-                  <span className="mt-1 block text-micro font-medium text-ink-3">
-                    Primer lead en Marlén: {fmt(camp.activeSince)} · Último en periodo: {fmt(camp.lastAt)}
-                  </span>
+                  <MetricsLine slice={camp} />
+                  {camp.lastAt && (
+                    <span className="mt-1 block text-micro font-medium text-ink-3">
+                      Último lead en periodo: {fmt(camp.lastAt)}
+                    </span>
+                  )}
                 </span>
               </button>
 
-              <Link
-                href={inboxHref(filterName, listGroup)}
-                className="mt-2 inline-block text-caption font-bold text-v-d underline"
-              >
-                Ver en la bandeja
-              </Link>
-
-              {expanded && camp.ads.length > 0 && (
-                <ul className="mt-3 space-y-2 border-t border-surface-line pt-3">
-                  {camp.ads.map(ad => (
-                    <li key={`${ad.adId ?? ad.adName}`} className="flex gap-3 rounded-row bg-surface-card p-2.5">
-                      {ad.thumbnailUrl ? (
-                        <Image
-                          src={ad.thumbnailUrl}
-                          alt=""
-                          width={52}
-                          height={52}
-                          unoptimized
-                          className="h-[52px] w-[52px] shrink-0 rounded-row border border-surface-line object-cover"
-                        />
-                      ) : (
-                        <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-row bg-track text-ink-3">
-                          <Megaphone size={18} aria-hidden />
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-label font-bold text-ink">{ad.adName}</p>
-                        <p className="text-micro font-semibold text-ink-2">
-                          {ad.total} · {ad.none} sin tocar · {ad.call} llam. · {ad.whatsapp} WA
-                        </p>
-                        <Link
-                          href={inboxHref(
-                            listGroup === 'ad' ? ad.adName : camp.campaignName,
-                            listGroup,
-                          )}
-                          className="mt-0.5 inline-block text-micro font-bold text-v-d underline"
+              {campOpen && camp.adsets.length > 0 && (
+                <ul className="mt-3 space-y-2 border-t border-surface-line pt-3 pl-1">
+                  {camp.adsets.map(adset => {
+                    const adsetKey = `${camp.campaignId}:${adset.adsetId}`;
+                    const adsetOpen = openAdset === adsetKey;
+                    return (
+                      <li key={adsetKey} className="rounded-row bg-surface-card p-2.5">
+                        <button
+                          type="button"
+                          className="flex w-full items-start gap-2 text-left"
+                          onClick={() => setOpenAdset(adsetOpen ? null : adsetKey)}
                         >
-                          Bandeja
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
+                          <ChevronDown
+                            size={16}
+                            className={`mt-0.5 shrink-0 text-ink-3 transition ${adsetOpen ? '' : '-rotate-90'}`}
+                            aria-hidden
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-2">
+                              <span className="truncate text-label font-bold text-ink">{adset.adsetName}</span>
+                              <ActivePulse label="Conjunto activo en Meta" />
+                            </span>
+                            <MetricsLine slice={adset} />
+                          </span>
+                        </button>
+
+                        {adsetOpen && (
+                          <ul className="mt-2 space-y-2 border-t border-surface-line pt-2">
+                            {adset.ads.map(ad => (
+                              <li key={ad.adId} className="flex gap-3 rounded-row bg-surface-soft p-2">
+                                {ad.thumbnailUrl ? (
+                                  <Image
+                                    src={ad.thumbnailUrl}
+                                    alt=""
+                                    width={52}
+                                    height={52}
+                                    unoptimized
+                                    className="h-[52px] w-[52px] shrink-0 rounded-row border border-surface-line object-cover"
+                                  />
+                                ) : (
+                                  <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-row bg-track text-ink-3">
+                                    <Megaphone size={18} aria-hidden />
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="flex flex-wrap items-center gap-2">
+                                    <span className="truncate text-label font-bold text-ink">{ad.adName}</span>
+                                    <ActivePulse label="Anuncio activo en Meta" />
+                                  </p>
+                                  <MetricsLine slice={ad} />
+                                  {ad.lastAt ? (
+                                    <p className="mt-0.5 text-micro font-medium text-ink-3">
+                                      Último lead: {fmt(ad.lastAt)}
+                                    </p>
+                                  ) : (
+                                    <p className="mt-0.5 text-micro font-medium text-ink-3">
+                                      Sin leads en este periodo
+                                    </p>
+                                  )}
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </article>

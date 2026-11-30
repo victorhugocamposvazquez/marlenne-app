@@ -75,7 +75,7 @@ export async function chooseMetaPage(pageId: string) {
   const admin = createAdminClient();
   const { data: choice, error } = await admin
     .from('meta_page_choices')
-    .select('page_id, page_name, page_access_token, ad_account_id, ad_account_name')
+    .select('page_id, page_name, page_access_token, user_access_token, ad_account_id, ad_account_name')
     .eq('salon_id', me.salon_id)
     .eq('page_id', pageId)
     .maybeSingle();
@@ -85,6 +85,7 @@ export async function chooseMetaPage(pageId: string) {
     page_id: choice.page_id,
     page_name: choice.page_name,
     page_access_token: choice.page_access_token,
+    user_access_token: choice.user_access_token,
     ad_account_id: choice.ad_account_id,
     ad_account_name: choice.ad_account_name,
   });
