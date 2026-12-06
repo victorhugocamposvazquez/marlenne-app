@@ -90,11 +90,18 @@ export default function LeadFicha({
   events,
   templates,
   salonName,
+  canEditTemplates = false,
 }: {
   lead: LeadRow;
   events: LeadEventRow[];
-  templates: { ad: string | null; campaign: string | null; salon: string | null };
+  templates: {
+    ad: string | null;
+    campaign: string | null;
+    salon: string | null;
+    services?: { id: string; name: string; body: string }[];
+  };
   salonName: string;
+  canEditTemplates?: boolean;
 }) {
   const router = useRouter();
   const [note, setNote] = useState('');
@@ -234,6 +241,8 @@ export default function LeadFicha({
         adName={leadAdTitle(lead.ad_headline, lead.ad_name) || null}
         salonName={salonName}
         templates={templates}
+        services={templates.services}
+        canEditTemplates={canEditTemplates}
         onOpenWhatsApp={() => markContact('whatsapp')}
       />
 

@@ -17,6 +17,7 @@ export default async function LeadPage({ params }: { params: { id: string } }) {
       events={events}
       templates={templates}
       salonName={me.salon_name}
+      canEditTemplates={me.role === 'admin'}
     />
   );
 }

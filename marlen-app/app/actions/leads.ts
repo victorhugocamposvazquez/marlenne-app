@@ -10,7 +10,7 @@ import { leadsEnabled } from '@/lib/leads-enabled';
 import { notifyNewLead } from '@/lib/lead-push';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLikelyLowResAdImage, refreshLeadAdImage } from '@/lib/meta-lead-creative';
-import { leadTagsSummary, normalizeLeadDay, parseLeadFormFields, LEAD_CALLBACK_TAG, type LeadChannel, type LeadFormField } from '@/lib/leads';
+import { leadTagsSummary, normalizeLeadDay, parseLeadFormFields, serviceTemplatesToCreate, LEAD_CALLBACK_TAG, type LeadChannel, type LeadFormField } from '@/lib/leads';
 import type { LeadsListGroup } from '@/lib/leads-list-group';
 import { normalizeLeadsListFilter, type LeadsListFilter } from '@/lib/leads-list-query';
 
@@ -297,18 +297,121 @@ export async function salonLeadWaTemplate(): Promise<string | null> {
   return (data.body as string | null) ?? null;
 }
 
+export type ServiceWaRow = { id: string; name: string; body: string | null };
+
+function serviceColumnMissing(message: string) {
+  return /service_id|scope_check|lead_wa_templates_scope/i.test(message);
+}
+
 export async function leadTemplates(input: { campaignId?: string | null; adId?: string | null }) {
+  const empty = {
+    ad: null as string | null,
+    campaign: null as string | null,
+    salon: null as string | null,
+    services: [] as { id: string; name: string; body: string }[],
+  };
   const { on } = await leadsDesk();
-  if (!on) return { ad: null as string | null, campaign: null as string | null, salon: null as string | null };
+  if (!on) return empty;
   const sb = createClient();
-  const { data, error } = await sb.from('lead_wa_templates').select('scope, campaign_id, ad_id, body');
-  if (error || !data) return { ad: null, campaign: null, salon: null };
-  const rows = data as { scope: string; campaign_id: string | null; ad_id: string | null; body: string }[];
+  let { data, error } = await sb.from('lead_wa_templates').select('scope, campaign_id, ad_id, service_id, body');
+  if (error && serviceColumnMissing(error.message)) {
+    ({ data, error } = await sb.from('lead_wa_templates').select('scope, campaign_id, ad_id, body'));
+  }
+  const services = error ? { rows: [] as ServiceWaRow[] } : await listServiceWaTemplates();
+  if (error || !data) {
+    return empty;
+  }
+  const rows = data as {
+    scope: string;
+    campaign_id: string | null;
+    ad_id: string | null;
+    service_id: string | null;
+    body: string;
+  }[];
+  const named = new Map(services.rows.map(row => [row.id, row.name]));
   return {
     ad: rows.find(r => r.scope === 'ad' && r.ad_id && r.ad_id === input.adId)?.body ?? null,
     campaign: rows.find(r => r.scope === 'campaign' && r.campaign_id && r.campaign_id === input.campaignId)?.body ?? null,
     salon: rows.find(r => r.scope === 'salon')?.body ?? null,
+    services: rows.flatMap(row => {
+      if (row.scope !== 'service' || !row.service_id || !row.body?.trim()) return [];
+      const name = named.get(row.service_id);
+      if (!name) return [];
+      return [{ id: row.service_id, name, body: row.body }];
+    }),
   };
+}
+
+export async function listServiceWaTemplates(): Promise<{ rows: ServiceWaRow[]; needsMigration: boolean }> {
+  const { on, me } = await leadsDesk();
+  if (!on) return { rows: [], needsMigration: false };
+  const sb = createClient();
+  const { data: services, error: svcErr } = await sb
+    .from('services')
+    .select('id, name')
+    .eq('salon_id', me.salon_id)
+    .eq('is_active', true)
+    .order('sort_order')
+    .order('name');
+  if (svcErr || !services) return { rows: [], needsMigration: false };
+  const { data: saved, error } = await sb
+    .from('lead_wa_templates')
+    .select('service_id, body')
+    .eq('scope', 'service');
+  if (error) {
+    return {
+      needsMigration: serviceColumnMissing(error.message),
+      rows: (services as { id: string; name: string }[]).map(service => ({
+        id: service.id,
+        name: service.name,
+        body: null,
+      })),
+    };
+  }
+  const byService = new Map(
+    ((saved ?? []) as { service_id: string | null; body: string }[])
+      .filter(row => row.service_id)
+      .map(row => [row.service_id as string, row.body]),
+  );
+  return {
+    needsMigration: false,
+    rows: (services as { id: string; name: string }[]).map(service => ({
+      id: service.id,
+      name: service.name,
+      body: byService.get(service.id) ?? null,
+    })),
+  };
+}
+
+export async function generateServiceWaTemplates() {
+  const { me, on } = await leadsDesk();
+  if (!on) return { ok: false as const, error: 'Leads no está activado', created: 0 };
+  if (me.role !== 'admin') return { ok: false as const, error: 'Solo quien administra el centro', created: 0 };
+  const current = await listServiceWaTemplates();
+  if (current.needsMigration) {
+    return { ok: false as const, error: 'Falta aplicar la migración de plantillas por servicio', created: 0 };
+  }
+  const pending = serviceTemplatesToCreate(
+    current.rows,
+    current.rows.filter(row => row.body).map(row => row.id),
+  );
+  if (!pending.length) return { ok: true as const, error: null, created: 0 };
+  const sb = createClient();
+  const { error } = await sb.from('lead_wa_templates').insert(pending.map(row => ({
+    salon_id: me.salon_id,
+    scope: 'service',
+    service_id: row.serviceId,
+    body: row.body,
+  })));
+  if (error) {
+    return {
+      ok: false as const,
+      error: serviceColumnMissing(error.message) ? 'Falta aplicar la migración de plantillas por servicio' : error.message,
+      created: 0,
+    };
+  }
+  refresh();
+  return { ok: true as const, error: null, created: pending.length };
 }
 
 function refresh(id?: string) {
@@ -517,30 +620,53 @@ export async function setLeadTags(leadId: string, tags: string[], callbackOn?: s
 }
 
 export async function saveLeadTemplate(input: {
-  scope: 'salon' | 'campaign' | 'ad';
+  scope: 'salon' | 'campaign' | 'ad' | 'service';
   campaignId?: string | null;
   adId?: string | null;
+  serviceId?: string | null;
   body: string;
 }) {
   const { me, on } = await leadsDesk();
   if (!on) return { ok: false as const, error: 'Leads no está activado' };
+  if (input.scope === 'service' && me.role !== 'admin') {
+    return { ok: false as const, error: 'Solo quien administra el centro' };
+  }
   const text = input.body.trim();
   if (text.length < 2) return { ok: false as const, error: 'Escribe la plantilla' };
   if (text.length > 800) return { ok: false as const, error: 'Máximo 800 caracteres' };
+  if (input.scope === 'service' && !input.serviceId) {
+    return { ok: false as const, error: 'Falta el servicio' };
+  }
   const sb = createClient();
   const existingQuery = sb.from('lead_wa_templates').select('id').eq('scope', input.scope);
-  const { data: existing } = input.scope === 'campaign'
+  const { data: existing, error: findErr } = input.scope === 'campaign'
     ? await existingQuery.eq('campaign_id', input.campaignId ?? '').maybeSingle()
     : input.scope === 'ad'
       ? await existingQuery.eq('ad_id', input.adId ?? '').maybeSingle()
-      : await existingQuery.maybeSingle();
-  const row = {
+      : input.scope === 'service'
+        ? await existingQuery.eq('service_id', input.serviceId ?? '').maybeSingle()
+        : await existingQuery.maybeSingle();
+  if (findErr) {
+    return {
+      ok: false as const,
+      error: serviceColumnMissing(findErr.message) ? 'Falta aplicar la migración de plantillas por servicio' : findErr.message,
+    };
+  }
+  const row: {
+    salon_id: string;
+    scope: typeof input.scope;
+    campaign_id: string | null;
+    ad_id: string | null;
+    body: string;
+    service_id?: string | null;
+  } = {
     salon_id: me.salon_id,
     scope: input.scope,
     campaign_id: input.scope === 'campaign' ? input.campaignId ?? null : null,
     ad_id: input.scope === 'ad' ? input.adId ?? null : null,
     body: text,
   };
+  if (input.scope === 'service') row.service_id = input.serviceId ?? null;
   const { error } = existing?.id
     ? await sb.from('lead_wa_templates').update({ body: text }).eq('id', existing.id)
     : await sb.from('lead_wa_templates').insert(row);

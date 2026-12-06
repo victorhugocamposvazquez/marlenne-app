@@ -6,7 +6,9 @@ import { saveLeadsListGroup } from '@/app/actions/leads-settings';
 import { saveLeadTemplate } from '@/app/actions/leads';
 import { testLeadPushNotification } from '@/app/actions/lead-push-test';
 import { createTestLead, importMetaLeadsPage } from '@/app/actions/leads-sync';
+import ServiceWaTemplates from '@/components/ajustes/ServiceWaTemplates';
 import { DEFAULT_LEAD_WA } from '@/lib/leads';
+import type { ServiceWaRow } from '@/app/actions/leads';
 import type { LeadsListGroup } from '@/lib/leads-list-group';
 import type { MetaSyncCursor } from '@/lib/meta-leads-sync';
 import { metaSyncSummary } from '@/lib/leads-sync-summary';
@@ -20,9 +22,13 @@ const GROUPS: { id: LeadsListGroup; label: string; hint: string }[] = [
 export default function LeadsSetupCard({
   listGroup,
   salonTemplate,
+  serviceTemplates,
+  serviceTemplatesNeedMigration = false,
 }: {
   listGroup: LeadsListGroup;
   salonTemplate: string | null;
+  serviceTemplates: ServiceWaRow[];
+  serviceTemplatesNeedMigration?: boolean;
 }) {
   const router = useRouter();
   const [group, setGroup] = useState(listGroup);
@@ -152,7 +158,7 @@ export default function LeadsSetupCard({
           {'{{centro}}'}.
         </p>
         <p className="mt-1 text-label text-ink-3">
-          Solo se edita aquí. En la ficha del lead eliges plantilla, la ajustas y abres WhatsApp.
+          En la ficha del lead se elige plantilla, se ajusta el mensaje y se abre WhatsApp.
         </p>
         <textarea
           value={template}
@@ -174,6 +180,7 @@ export default function LeadsSetupCard({
           </p>
         )}
       </form>
+      <ServiceWaTemplates services={serviceTemplates} needsMigration={serviceTemplatesNeedMigration} />
     </div>
   );
 }
