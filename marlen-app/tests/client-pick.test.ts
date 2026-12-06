@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterClientOptions } from '../lib/client-pick';
+import { filterClientOptions, nameSearchRank } from '../lib/client-pick';
 import type { ClientOption } from '../lib/types';
 
 const clients: ClientOption[] = [
@@ -16,6 +16,18 @@ test('sin texto, salen todas las clientas', () => {
 test('filtra por nombre sin importar acentos', () => {
   const r = filterClientOptions(clients, 'lucia');
   assert.deepEqual(r.map(c => c.id), ['1']);
+});
+
+test('Ana sale antes que Susana y Adriana', () => {
+  const rows: ClientOption[] = [
+    { id: 's', full_name: '~Susana Sanjurjo', phone: null },
+    { id: 'd', full_name: 'Adriana', phone: null },
+    { id: 'a', full_name: 'Ana López', phone: null },
+    { id: 'm', full_name: 'María Ana', phone: null },
+  ];
+  assert.deepEqual(filterClientOptions(rows, 'ana').map(c => c.id), ['a', 'm', 'd', 's']);
+  assert.equal(nameSearchRank('Ana López', 'ana'), 0);
+  assert.equal(nameSearchRank('Adriana', 'ana'), 2);
 });
 
 test('filtra por teléfono a partir de 3 dígitos', () => {

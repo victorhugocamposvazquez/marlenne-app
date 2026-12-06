@@ -16,6 +16,7 @@ import { avatarColor, initials } from '@/lib/categories';
 import { phoneDigits } from '@/lib/phone';
 import { isRecallDue, shortWhen } from '@/lib/time';
 import { fold } from '@/lib/voice';
+import { compareNameSearch } from '@/lib/client-pick';
 import { CLIENT_LIST_PAGE } from '@/lib/client-list-size';
 import { setSearchFocusIsolate } from '@/lib/search-focus-isolate';
 import type { ClientListRow } from '@/lib/types';
@@ -224,6 +225,10 @@ export default function ClientasView({
       return !!(nameHit || phoneHit);
     });
     return [...filtered].sort((a, b) => {
+      if (queryFold) {
+        const rank = compareNameSearch(a.full_name, b.full_name, queryFold);
+        if (rank) return rank;
+      }
       if (sort === 'za') return byName(b, a);
       if (sort === 'alta') {
         const byDate = (b.created_at ?? '').localeCompare(a.created_at ?? '');

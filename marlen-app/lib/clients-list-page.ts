@@ -216,6 +216,53 @@ export async function listClientsPage(
   return { rows, total: count ?? rows.length };
 }
 
+function nameNeedle(raw: string, useFold: boolean) {
+  const digits = raw.replace(/\D/g, '');
+  const name = (useFold ? fold(raw) : raw).replace(/[%_,]/g, ' ').replace(/\s+/g, ' ').trim();
+  return { digits, name, col: useFold ? 'name_fold' : 'full_name' };
+}
+
+/**
+ * Primero quien empieza por la búsqueda, luego quien la lleva al final.
+ * El orden alfabético metía Adriana y Susana delante de Ana.
+ * null = esta búsqueda es de teléfono y sigue el camino de siempre.
+ */
+async function loadRankedNameRows(
+  sb: ReturnType<typeof createClient>,
+  select: string,
+  raw: string,
+  useFold: boolean,
+  offset: number,
+  limit: number,
+): Promise<unknown[] | null> {
+  const { digits, name, col } = nameNeedle(raw, useFold);
+  if (name.length < 2 || digits.length >= 3) return null;
+  const starts = `${col}.ilike.${name}%,${col}.ilike.% ${name}%`;
+  const counted = await sb.from('clients').select('id', { count: 'exact', head: true }).or(starts);
+  if (counted.error) return null;
+  const prefixCount = counted.count ?? 0;
+  const rows: unknown[] = [];
+  if (offset < prefixCount) {
+    const end = Math.min(offset + limit, prefixCount) - 1;
+    const { data, error } = await sb.from('clients').select(select).or(starts).order('full_name').range(offset, end);
+    if (error) return null;
+    rows.push(...(data ?? []));
+  }
+  const need = limit - rows.length;
+  if (need > 0) {
+    const restFrom = Math.max(0, offset - prefixCount);
+    const { data, error } = await sb.from('clients').select(select)
+      .ilike(col, `%${name}%`)
+      .not(col, 'ilike', `${name}%`)
+      .not(col, 'ilike', `% ${name}%`)
+      .order('full_name')
+      .range(restFrom, restFrom + need - 1);
+    if (error) return null;
+    rows.push(...(data ?? []));
+  }
+  return rows;
+}
+
 /** Búsqueda por nombre o teléfono (paginada). El conteo exacto va aparte, al dejar de escribir. */
 export async function searchClientsPage(
   query: string,
@@ -226,12 +273,13 @@ export async function searchClientsPage(
   if (q.length < 2) return { rows: [], total: 0 };
   const sb = createClient();
   const useFold = await usesNameFold(sb);
-  const { data, error } = await applyNameSearch(
+  const ranked = await loadRankedNameRows(sb, CLIENT_SELECT, q, useFold, offset, limit);
+  const data = ranked ?? (await applyNameSearch(
     sb.from('clients').select(CLIENT_SELECT),
     q,
     useFold,
-  ).order('full_name').range(offset, offset + limit - 1);
-  if (error || !data?.length) return { rows: [], total: error ? null : 0 };
+  ).order('full_name').range(offset, offset + limit - 1)).data;
+  if (!data?.length) return { rows: [], total: ranked ? 0 : null };
   const rows = await enrichClientRows(data as unknown as RawClientRow[]);
   return { rows, total: null };
 }
@@ -279,17 +327,14 @@ export async function searchClientPicker(query: string, limit = 40): Promise<Cli
   if (q.length < 2) return [];
   const sb = createClient();
   const useFold = await usesNameFold(sb);
-  const { data, error } = await applyNameSearch(
+  const ranked = await loadRankedNameRows(sb, PICKER_SELECT, q, useFold, 0, limit);
+  const data = ranked ?? (await applyNameSearch(
     sb.from('clients').select(PICKER_SELECT).limit(limit),
     q,
     useFold,
-  ).order('full_name');
-  if (error || !data) return [];
-  return (data ?? []).map(r => ({
-    id: r.id as string,
-    full_name: r.full_name as string,
-    phone: (r.phone as string | null) ?? null,
-  }));
+  ).order('full_name')).data;
+  if (!data) return [];
+  return mapPickerRows(data as { id: string; full_name: string; phone: string | null }[]);
 }
 
 export async function getClientPickerOption(id: string): Promise<ClientOption | null> {
