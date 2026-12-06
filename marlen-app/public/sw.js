@@ -88,9 +88,9 @@ async function matchPage(req) {
   return cache.match(pageCacheUrl(req));
 }
 
-/** Red con tope. Si tarda o cae, la última copia de esa URL (Hoy, clientas, servicios, reserva). */
+/** Red con tope. La red sale ya; la caché se mira a la vez y solo se usa si la red tarda o cae. */
 async function pageWithTimeout(req) {
-  const cached = await matchPage(req);
+  const cachedP = matchPage(req);
   let timer;
   const timeout = new Promise(resolve => {
     timer = setTimeout(() => resolve('slow'), NET_WAIT_MS);
@@ -111,12 +111,14 @@ async function pageWithTimeout(req) {
       void rememberPage(req, res);
       return res;
     }
+    const cached = await cachedP;
     if (cached) return cached;
     return res;
   }
 
   if (winner === 'slow') {
     void arrived.then(r => { if (r.res) void rememberPage(req, r.res); });
+    const cached = await cachedP;
     if (cached) return cached;
   }
 
@@ -125,6 +127,7 @@ async function pageWithTimeout(req) {
     void rememberPage(req, res);
     return res;
   }
+  const cached = await cachedP;
   if (cached) return cached;
   return res || offlineResponse();
 }
