@@ -1,6 +1,5 @@
 const SHELL = 'marlenne-shell-v30';
-const PAGES = 'marlenne-pages-v2';
-const NET_WAIT_MS = 3000;
+const PAGES = 'marlenne-pages-v3';
 
 const PRECACHE = [
   '/manifest.json',
@@ -88,48 +87,84 @@ async function matchPage(req) {
   return cache.match(pageCacheUrl(req));
 }
 
-/** Red con tope. La red sale ya; la caché se mira a la vez y solo se usa si la red tarda o cae. */
-async function pageWithTimeout(req) {
-  const cachedP = matchPage(req);
-  let timer;
-  const timeout = new Promise(resolve => {
-    timer = setTimeout(() => resolve('slow'), NET_WAIT_MS);
-  });
-  const arrived = fetch(req).then(
-    res => ({ res }),
-    () => ({ res: null }),
-  );
-  const winner = await Promise.race([
-    arrived.then(r => (r.res ? 'net' : 'fail')),
-    timeout,
+async function sameBytes(a, b) {
+  if (a.byteLength !== b.byteLength) return false;
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest('SHA-1', a),
+    crypto.subtle.digest('SHA-1', b),
   ]);
-  clearTimeout(timer);
+  const ua = new Uint8Array(ha);
+  const ub = new Uint8Array(hb);
+  for (let i = 0; i < ua.length; i += 1) if (ua[i] !== ub[i]) return false;
+  return true;
+}
 
-  if (winner === 'net') {
-    const { res } = await arrived;
-    if (res.ok) {
-      void rememberPage(req, res);
-      return res;
+function pagePath(req) {
+  const url = new URL(req.url);
+  url.searchParams.delete('_rsc');
+  url.hash = '';
+  return `${url.pathname}${url.search}`;
+}
+
+const notifiedAt = new Map();
+
+async function notifyFresh(req) {
+  const path = pagePath(req);
+  const now = Date.now();
+  if (now - (notifiedAt.get(path) || 0) < 5000) return;
+  notifiedAt.set(path, now);
+  const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of all) {
+    client.postMessage({ type: 'PAGE_FRESH', url: path });
+  }
+}
+
+/** Guarda la respuesta nueva. Avisa solo si cambió, para no refrescar en bucle. */
+async function revalidate(req) {
+  let res;
+  try {
+    res = await fetch(req);
+  } catch {
+    return;
+  }
+  if (!res || !res.ok || res.redirected || res.type !== 'basic') return;
+  const cached = await matchPage(req);
+  let changed = true;
+  try {
+    const freshBuf = await res.clone().arrayBuffer();
+    if (cached) {
+      const oldBuf = await cached.clone().arrayBuffer();
+      changed = !(await sameBytes(oldBuf, freshBuf));
     }
-    const cached = await cachedP;
-    if (cached) return cached;
-    return res;
+  } catch {
+    changed = true;
   }
+  await rememberPage(req, res);
+  if (!changed) return;
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await notifyFresh(req);
+}
 
-  if (winner === 'slow') {
-    void arrived.then(r => { if (r.res) void rememberPage(req, r.res); });
-    const cached = await cachedP;
-    if (cached) return cached;
-  }
-
-  const { res } = await arrived;
-  if (res && res.ok) {
-    void rememberPage(req, res);
+async function fetchAndStore(req) {
+  try {
+    const res = await fetch(req);
+    if (res && res.ok) void rememberPage(req, res.clone());
     return res;
+  } catch {
+    const cached = await matchPage(req);
+    return cached || offlineResponse();
   }
-  const cached = await cachedP;
+}
+
+/**
+ * Si ya vimos esa pantalla, sale al momento y la red actualiza detrás.
+ * La primera vez, o un prefetch parcial, va a la red.
+ */
+async function openPage(req) {
+  if (isPartialPrefetch(req)) return fetch(req);
+  const cached = await matchPage(req);
   if (cached) return cached;
-  return res || offlineResponse();
+  return fetchAndStore(req);
 }
 
 async function cacheFirstAsset(req) {
@@ -201,5 +236,10 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  event.respondWith(pageWithTimeout(req));
+  const cachedP = matchPage(req);
+  event.waitUntil((async () => {
+    if (isPartialPrefetch(req)) return;
+    if (await cachedP) await revalidate(req);
+  })());
+  event.respondWith(openPage(req));
 });
