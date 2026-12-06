@@ -28,6 +28,8 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
+- 2026-12-06 — **Clientas:** al buscar, quien empieza por el texto sale antes que quien solo lo lleva al final (Ana delante de Adriana y Susana). PR #89 → `main`.
+
 - 2026-12-06 — **Hoy:** las tareas de hoy se piden solas, en cabina y hecha cambian la fila al momento, el tratamiento mira un solo hueco, al abrir solo se prepara la agenda y la papelera de leads se carga al abrirla. PR #88 → `main`.
 
 - 2026-12-06 — **Citas:** al guardar, la cita se pinta en la agenda al momento. La recarga de ese día va a la red, no se queda con la copia anterior. Las semanas de una recurrente, salvo la primera, salen a la vez. PR #87 → `main`.
