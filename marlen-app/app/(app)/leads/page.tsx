@@ -9,7 +9,7 @@ import { parseLeadCampaignPeriod } from '@/lib/leads-campaign-period';
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams?: { period?: string };
+  searchParams?: { period?: string; section?: string };
 }) {
   const { on, listGroup, me } = await leadsDesk();
   if (!on) {
@@ -24,11 +24,12 @@ export default async function LeadsPage({
   }
   const isAdmin = me.role === 'admin';
   const period = parseLeadCampaignPeriod(searchParams?.period ?? null);
+  const wantCampaigns = isAdmin && searchParams?.section === 'campaigns';
   const [page, groupNames, trash, campaignStats] = await Promise.all([
     listLeadsPage(),
     listLeadGroupNames(listGroup),
     listTrashedLeads(),
-    isAdmin
+    wantCampaigns
       ? listLeadCampaignStats(period)
       : Promise.resolve({
           period,

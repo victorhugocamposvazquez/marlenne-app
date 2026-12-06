@@ -35,6 +35,8 @@ import DarCitaLink from '@/components/ui/DarCitaLink';
 import { inputCls } from '@/components/Sheet';
 import { isLeadTagId, LEAD_CALLBACK_TAG, LEAD_TAGS, leadTagLabel, leadTone, leadAdTitle, type LeadTone } from '@/lib/leads';
 
+const photoUpgrades = new Set<string>();
+
 const HISTORY_TITLE: Record<LeadEventRow['kind'], string> = {
   call: 'He llamado',
   whatsapp: 'He escrito',
@@ -126,9 +128,10 @@ export default function LeadFicha({
   }, [lead.id, lead.thumbnail_url]);
 
   useEffect(() => {
-    if (!lead.ad_id) return;
+    if (!lead.ad_id || photoUpgrades.has(lead.id)) return;
     let alive = true;
     const wait = window.setTimeout(() => {
+      photoUpgrades.add(lead.id);
       void upgradeLeadAdPhoto(lead.id).then(url => {
         if (alive && url) setPhoto(url);
       });
