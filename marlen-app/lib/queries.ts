@@ -303,7 +303,7 @@ export async function getBusyOffsets(providerIds: string[], startOffset: number,
     p_provider_ids: providerIds,
   });
 
-  if (!rpcErr && dayKeys?.length) {
+  if (!rpcErr && Array.isArray(dayKeys)) {
     const busy = new Set<number>();
     for (const key of dayKeys as string[]) {
       const off = offsetFromDay(key);

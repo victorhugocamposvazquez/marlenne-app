@@ -66,7 +66,7 @@ export default function AppShell({
 
   return (
     <>
-      <WarmScreens role={session.role} />
+      <WarmScreens />
       {session.leads && session.role !== 'provider' && <LeadInboxPoll />}
       {shell}
     </>

@@ -18,6 +18,7 @@ import { syncAppointmentReminderAction } from '@/app/actions/reminder-sync';
 import { cancelAppointment, createAppointment, createRecurringAppointments, updateAppointment, slotsFor } from '@/lib/agenda-write';
 import { createClient } from '@/lib/supabase/client';
 import { alignStripStart, DAY_END, dateFromOffset, dayKey, durLbl, fmt, minutesOfDay, offsetFromDay, skipSunday, toTimestamp } from '@/lib/time';
+import { slotFits } from '@/lib/place-slots';
 import { clockToMinutes, minutesToClock, RECUR_WEEKS_DEFAULT, RECUR_WEEKS_MAX, RECUR_WEEKS_MIN, recurringFollowDates, recurringWeekDates } from '@/lib/recurring';
 import { filterClientOptions } from '@/lib/client-pick';
 import { bestNameMatches, fold, parseClock } from '@/lib/voice';
@@ -248,12 +249,9 @@ export function NewAppointmentSheetBody({
   useEffect(() => {
     if (step !== 'service' || startMin == null || !providerId) { setFits({}); return; }
     let alive = true;
-    void Promise.all(services.map(async s => {
-      const slots = await slotsFor(createClient(), providerId, bookDay, s.duration_min, editing?.id);
-      return [s.id, slots.includes(startMin)] as const;
-    })).then(rows => {
+    void slotsFor(createClient(), providerId, bookDay, 15, editing?.id).then(free => {
       if (!alive) return;
-      setFits(Object.fromEntries(rows));
+      setFits(Object.fromEntries(services.map(s => [s.id, slotFits(free, startMin, s.duration_min)])));
     });
     return () => { alive = false; };
   }, [step, startMin, providerId, bookDay, services, editing?.id]);

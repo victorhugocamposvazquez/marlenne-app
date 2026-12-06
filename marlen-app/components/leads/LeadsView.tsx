@@ -93,6 +93,7 @@ export default function LeadsView({
   const [pending, start] = useTransition();
   const [listPending, startList] = useTransition();
   const [trashOpen, setTrashOpen] = useState(initialTrash.length > 0);
+  const [trashLoaded, setTrashLoaded] = useState(initialTrash.length > 0);
   const [trashRows, setTrashRows] = useState(initialTrash);
   const [trashHasMore, setTrashHasMore] = useState(initialTrashHasMore);
   const [purgeId, setPurgeId] = useState<string | null>(null);
@@ -440,7 +441,15 @@ export default function LeadsView({
         <div className="mt-8 border-t border-surface-line pt-4">
           <button
             type="button"
-            onClick={() => setTrashOpen(v => !v)}
+            onClick={() => {
+              setTrashOpen(open => {
+                if (!open && !trashLoaded) {
+                  setTrashLoaded(true);
+                  refreshTrash();
+                }
+                return !open;
+              });
+            }}
             className="flex w-full min-h-[44px] items-center justify-between gap-2 text-left"
             aria-expanded={trashOpen}
           >

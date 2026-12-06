@@ -4,33 +4,22 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { isSlowNetwork } from '@/hooks/net-client';
 
-const SCREENS = ['/hoy', '/agenda', '/ajustes/servicios', '/tareas', '/finanzas', '/ajustes'];
-
-/** Pide las pantallas del menú, una a una, para que queden guardadas sin recorrerlas. */
-export default function WarmScreens({ role }: { role: string }) {
+/** Deja la agenda lista. El resto se pide cuando se abre, para no tapar el primer toque. */
+export default function WarmScreens() {
   const router = useRouter();
 
   useEffect(() => {
     if (!navigator.onLine || isSlowNetwork()) return;
-    const screens = SCREENS.filter(href => {
-      if (role !== 'admin' && href === '/ajustes/servicios') return false;
-      return true;
-    });
     let stop = false;
     const timer = window.setTimeout(() => {
-      void (async () => {
-        for (const href of screens) {
-          if (stop || !navigator.onLine) return;
-          router.prefetch(href);
-          await new Promise(resolve => window.setTimeout(resolve, 500));
-        }
-      })();
-    }, 1200);
+      if (stop || !navigator.onLine) return;
+      router.prefetch('/agenda');
+    }, 1500);
     return () => {
       stop = true;
       window.clearTimeout(timer);
     };
-  }, [router, role]);
+  }, [router]);
 
   return null;
 }
