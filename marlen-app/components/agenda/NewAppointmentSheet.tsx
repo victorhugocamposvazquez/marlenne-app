@@ -31,6 +31,7 @@ import { useWaConfirmTemplate } from '@/components/WaTemplateProvider';
 import { confirmPageUrl, waConfirmMsg, waHref } from '@/lib/phone';
 import { goWhatsApp, reserveWhatsAppWindow } from '@/hooks/open-whatsapp';
 import { issueAppointmentLink } from '@/lib/confirm-link';
+import { hideAppointment, showPendingAppointments } from '@/lib/pending-appts';
 import ApptPaymentBlock, { type ApptPaymentHandle } from '@/components/agenda/ApptPaymentBlock';
 const ClientFichaSheet = dynamic(() => import('@/components/clienta/ClientFichaSheet'));
 import type { AgendaAppt, ClientOption, ClientPack, PackTemplate, Provider, ServiceOption } from '@/lib/types';
@@ -525,22 +526,49 @@ export function NewAppointmentSheetBody({
         return;
       }
       const apptId = editing?.id ?? r.id;
+      const savedIds = recur?.ids.length ? recur.ids : (apptId ? [apptId] : []);
+      const savedDates = repeat
+        ? (editing
+          ? [bookDay, ...recurringFollowDates(bookDay, repeatWeeks)]
+          : recurringWeekDates(bookDay, repeatWeeks))
+        : [bookDay];
+      const staff = providers.find(p => p.id === providerId);
+      showPendingAppointments(savedIds.map((id, i) => {
+        const starts = toTimestamp(savedDates[i] ?? bookDay, startMin);
+        return {
+          id,
+          provider_id: providerId,
+          provider_name: staff?.full_name ?? '',
+          client_id: client?.id ?? null,
+          client_label: who,
+          service_id: service.id,
+          service_name: service.name,
+          category: service.category,
+          param_keys: [],
+          starts_at: starts,
+          ends_at: starts,
+          duration_min: service.duration_min,
+          status: 'prog',
+          price_cents: clientPackId ? 0 : service.price_cents,
+          paid_cents: 0,
+          payment_method: null,
+          payment_split: null,
+          treatment_id: null,
+          session_no: null,
+          note: null,
+          client_phone: client?.phone ?? null,
+          confirmed_at: null,
+          client_pack_id: clientPackId ?? null,
+          pack_name: soldLabel,
+          service_color: service.color ?? null,
+        };
+      }));
       if (recur?.ids.length) {
         for (const id of recur.ids) void syncAppointmentReminderAction(id);
       } else if (apptId) {
         void syncAppointmentReminderAction(apptId);
       }
       const savedId = editing?.id ?? r.id;
-      if (draftHref && savedId) {
-        const token = await issueAppointmentLink(sb, savedId);
-        const href = waHref(client?.phone, waConfirmMsg({
-          clientLabel: who,
-          service: service.name,
-          startsAt: toTimestamp(bookDay, startMin),
-          confirmUrl: token ? confirmPageUrl(token) : null,
-        }, waTemplate)) ?? draftHref;
-        goWhatsApp(href, waWin);
-      }
       toast('', {
         cita: {
           mode: editing ? 'modified' : 'created',
@@ -559,6 +587,16 @@ export function NewAppointmentSheetBody({
         },
       });
       requestClose();
+      if (draftHref && savedId) {
+        const token = await issueAppointmentLink(sb, savedId);
+        const href = waHref(client?.phone, waConfirmMsg({
+          clientLabel: who,
+          service: service.name,
+          startsAt: toTimestamp(bookDay, startMin),
+          confirmUrl: token ? confirmPageUrl(token) : null,
+        }, waTemplate)) ?? draftHref;
+        goWhatsApp(href, waWin);
+      }
     });
   };
 
@@ -570,6 +608,7 @@ export function NewAppointmentSheetBody({
         toast(r.error ?? 'No se ha podido borrar', 'err');
         return;
       }
+      hideAppointment(editing.id);
       toast('Cita borrada');
       requestClose();
     });

@@ -15,6 +15,12 @@ import { usePlace } from '@/components/agenda/PlaceContext';
 import { useAppShellMode } from '@/hooks/useAppShellMode';
 import { providerShortLabel } from '@/lib/team';
 import { freeStarts, nearestStart, type BusyRange } from '@/lib/place-slots';
+import {
+  agendaOverlay,
+  dropSettledPending,
+  mergeAgendaAppointments,
+  subscribeAgendaOverlay,
+} from '@/lib/pending-appts';
 import { GripVertical } from 'lucide-react';
 
 const PLACE_ID = '__place__';
@@ -88,11 +94,19 @@ export default function DayGrid({
   const finePointer = useSyncExternalStore(subscribeFinePointer, readFinePointer, () => false);
   const showSlotHover = wide && finePointer;
   const { placing, durationMin, starts, pick, clientLabel, serviceName, onPick, excludeId } = usePlace();
+  const overlay = useSyncExternalStore(subscribeAgendaOverlay, agendaOverlay, agendaOverlay);
+  const shown = useMemo(
+    () => mergeAgendaAppointments(appointments, date),
+    [appointments, overlay, date],
+  );
   useRealtimeRefresh(['appointments', 'time_blocks']);
   useEffect(() => {
     const t = setInterval(() => setNow(nowMinutes()), 60_000);
     return () => clearInterval(t);
   }, []);
+  useEffect(() => {
+    dropSettledPending(appointments);
+  }, [appointments]);
   useEffect(() => {
     setOptimistic(prev => {
       let changed = false;
@@ -151,7 +165,7 @@ export default function DayGrid({
         return;
       }
       const who = providerShortLabel(providers.find(p => p.id === providerId)?.full_name ?? '') || null;
-      const from = appointments.find(a => a.id === id);
+      const from = shown.find(a => a.id === id);
       const prevStart = optimistic[id]?.start ?? (from ? minutesOfDay(from.starts_at) : start);
       const prevProvider = optimistic[id]?.provider ?? from?.provider_id ?? providerId;
       const providerChanged = prevProvider !== providerId;
@@ -213,7 +227,7 @@ export default function DayGrid({
         const list = allowed?.length
           ? allowed
           : freeStarts(
-            busyForProvider(providerId, appointments, blocks, optimistic, excludeId),
+            busyForProvider(providerId, shown, blocks, optimistic, excludeId),
             { dayStart: DAY_START, dayEnd: DAY_END, durationMin, step: SLOT_STEP },
           );
         if (!list.includes(startMin)) {
@@ -251,7 +265,7 @@ export default function DayGrid({
         map[p.id] = starts[p.id];
         continue;
       }
-      const busy = busyForProvider(p.id, appointments, blocks, optimistic, excludeId);
+      const busy = busyForProvider(p.id, shown, blocks, optimistic, excludeId);
       map[p.id] = freeStarts(busy, {
         dayStart: DAY_START,
         dayEnd: DAY_END,
@@ -260,7 +274,7 @@ export default function DayGrid({
       });
     }
     return map;
-  }, [providers, appointments, blocks, optimistic, excludeId, placing, durationMin, starts]);
+  }, [providers, shown, blocks, optimistic, excludeId, placing, durationMin, starts]);
 
   return (
     <div className="flex h-0 min-h-0 flex-1 flex-col">
@@ -273,7 +287,7 @@ export default function DayGrid({
           <div className="sticky top-0 z-[6] flex bg-[linear-gradient(180deg,rgb(var(--c-soft))_74%,rgb(var(--c-soft)/0))] pb-1.5 pt-0.5">
             <div className="sticky left-0 z-[7] shrink-0 bg-surface-soft" style={{ width: HOUR_W }} />
             {providers.map(p => {
-              const count = appointments.filter(a => place(a).provider === p.id).length;
+              const count = shown.filter(a => place(a).provider === p.id).length;
               return (
                 <div
                   key={p.id}
@@ -323,7 +337,7 @@ export default function DayGrid({
               {providers.slice(1).map((_, i) => (
                 <div key={i} className="absolute top-0 w-px bg-grid-v" style={{ left: (i + 1) * colW - 4, height: gridH }} />
               ))}
-              {appointments.length === 0 && (
+              {shown.length === 0 && (
                 <p className="absolute inset-x-4 z-[2] text-center text-body font-semibold text-ink-2" style={{ top: 48 }}>
                   No hay citas este día
                 </p>
@@ -437,7 +451,7 @@ export default function DayGrid({
                 ))}
               </div>
 
-              {appointments.map(a => {
+              {shown.map(a => {
                 const pos = place(a);
                 const col = providers.findIndex(p => p.id === pos.provider);
                 if (col < 0) return null;

@@ -111,22 +111,28 @@ export async function createRecurringAppointments(
   if (input.anchorId) ids.push(input.anchorId);
   let skipped = 0;
   let lastErr: string | null = null;
-  for (let i = 0; i < input.dates.length; i += 1) {
-    const created = await createAppointment(sb, {
-      clientId: input.clientId,
-      clientName: input.clientName,
-      serviceId: input.serviceId,
-      providerId: input.providerId,
-      date: input.dates[i],
-      startMin: input.startMin,
-      clientPackId: input.anchorId || i > 0 ? undefined : input.clientPackId,
-    });
+  const one = (date: string, pack: boolean) => createAppointment(sb, {
+    clientId: input.clientId,
+    clientName: input.clientName,
+    serviceId: input.serviceId,
+    providerId: input.providerId,
+    date,
+    startMin: input.startMin,
+    clientPackId: pack ? input.clientPackId : undefined,
+  });
+  const restFrom = input.anchorId ? 0 : 1;
+  if (!input.anchorId) {
+    const first = await one(input.dates[0], true);
+    if (!first.ok || !first.id) {
+      return { ok: false, error: first.error ?? FORBIDDEN, saved: 0, skipped: 0, ids: [] };
+    }
+    ids.push(first.id);
+  }
+  const rest = await Promise.all(input.dates.slice(restFrom).map(date => one(date, false)));
+  for (const created of rest) {
     if (created.ok && created.id) {
       ids.push(created.id);
       continue;
-    }
-    if (!input.anchorId && i === 0) {
-      return { ok: false, error: created.error ?? FORBIDDEN, saved: 0, skipped: 0, ids: [] };
     }
     skipped += 1;
     lastErr = created.error;
