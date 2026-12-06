@@ -91,9 +91,9 @@ async function matchPage(req) {
   return cache.match(pageCacheUrl(req));
 }
 
-const revalidating = new Map();
 const pageGen = new Map();
 const bypassNext = new Set();
+let inflightRevalidate = null;
 
 function bumpGen(req) {
   const key = pageCacheUrl(req);
@@ -102,22 +102,23 @@ function bumpGen(req) {
   return { key, gen };
 }
 
-/** Una sola actualización por pantalla. Una carga más nueva no la pisa una vieja. */
+/** Una sola recarga a la vez. Cambiar de día cancela la anterior. */
 function revalidate(req) {
   const key = pageCacheUrl(req);
-  const current = revalidating.get(key);
-  if (current) return current;
+  if (inflightRevalidate && inflightRevalidate.key === key) return inflightRevalidate.job;
+  if (inflightRevalidate) inflightRevalidate.abort.abort();
+  const abort = new AbortController();
   const { gen } = bumpGen(req);
   const job = (async () => {
     try {
-      const res = await fetch(req);
+      const res = await fetch(req, { signal: abort.signal });
       if (pageGen.get(key) !== gen) return;
       if (res && res.ok && !res.redirected && res.type === 'basic') await rememberPage(req, res);
-    } catch { /* la copia anterior sigue valiendo */ }
+    } catch { /* abort o red: la copia anterior sigue valiendo */ }
   })().finally(() => {
-    if (revalidating.get(key) === job) revalidating.delete(key);
+    if (inflightRevalidate && inflightRevalidate.job === job) inflightRevalidate = null;
   });
-  revalidating.set(key, job);
+  inflightRevalidate = { key, job, abort };
   return job;
 }
 

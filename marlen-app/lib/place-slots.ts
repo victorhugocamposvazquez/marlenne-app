@@ -32,6 +32,16 @@ export function overlapsBusy(start: number, end: number, busy: BusyRange[]) {
   return busy.some(b => start < b.end && end > b.start);
 }
 
+/** Cabe `durationMin` en `start` si cada tramo de `step` está libre. Una sola lectura de huecos vale para todos los servicios. */
+export function slotFits(freeStepStarts: number[], start: number, durationMin: number, step = 15) {
+  if (durationMin <= 0) return false;
+  const free = new Set(freeStepStarts);
+  for (let t = start; t < start + durationMin; t += step) {
+    if (!free.has(t)) return false;
+  }
+  return true;
+}
+
 /** Inicios cada `step` minutos donde cabe `durationMin` (o un paso si no se indica). */
 export function freeStarts(
   busy: BusyRange[],

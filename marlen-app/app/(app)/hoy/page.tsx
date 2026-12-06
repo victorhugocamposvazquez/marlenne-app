@@ -3,41 +3,40 @@ import { headers } from 'next/headers';
 import { requireSession } from '@/lib/require-session';
 import { listProviders, getDayAgenda, countWaitlist, listRecalls, getSalonAgendaFeatures } from '@/lib/queries';
 import { countMyPasskeys } from '@/app/actions/webauthn';
-import { listUnifiedTasks } from '@/app/actions/tasks';
+import { listTasksForHoy } from '@/app/actions/tasks';
 import { countUntouchedLeads } from '@/app/actions/leads';
 import { fmt, minutesOfDay, madridNow, DAY_START, DAY_END, dayKey } from '@/lib/time';
 import { owedCents } from '@/lib/payment';
 import { tasksDueTodayOrOverdue } from '@/lib/tasks';
-import { CalendarCheck, ChevronRight, HeartHandshake, UserRound } from 'lucide-react';
+import HoyAgendaLists from '@/components/hoy/HoyAgendaLists';
+import { ChevronRight, HeartHandshake } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
 import PageHeading from '@/components/ui/PageHeading';
 import LiveRefresh from '@/components/LiveRefresh';
-import HoyApptRow from '@/components/hoy/HoyApptRow';
 import HoyTasksBlock from '@/components/hoy/HoyTasksBlock';
 import RecallCard from '@/components/hoy/RecallCard';
 import PasskeySetupBanner from '@/components/PasskeySetupBanner';
 import StaffReminderBanner from '@/components/StaffReminderBanner';
 import CreateMenu from '@/components/CreateMenu';
 import HoyHeaderActions from '@/components/hoy/HoyHeaderActions';
-import type { AgendaAppt } from '@/lib/types';
-
 export default async function HoyPage() {
-  const me = await requireSession();
+  const meP = requireSession();
+  const providersP = listProviders();
+  const tasksP = listTasksForHoy();
+  const passkeysP = countMyPasskeys();
+  const [me, allProviders] = await Promise.all([meP, providersP]);
   const cabin = me.role === 'provider';
   const todayKey = dayKey(new Date());
-  const providersP = listProviders().then(all => (cabin ? all.filter(p => p.id === me.id) : all));
-  const agendaP = providersP.then(providers => getDayAgenda(new Date(), providers.map(p => p.id)));
-  const [providers, agenda, waiting, recalls, passkeyCount, allTasks, features, untouchedLeads] = await Promise.all([
-    providersP,
-    agendaP,
+  const providers = cabin ? allProviders.filter(p => p.id === me.id) : allProviders;
+  const [agenda, waiting, recalls, passkeyCount, todayTasks, features, untouchedLeads] = await Promise.all([
+    getDayAgenda(new Date(), providers.map(p => p.id)),
     cabin ? Promise.resolve(0) : countWaitlist(),
     cabin ? Promise.resolve([]) : listRecalls(6),
-    countMyPasskeys(),
-    listUnifiedTasks('todas'),
+    passkeysP,
+    tasksP.then(rows => tasksDueTodayOrOverdue(rows, todayKey)),
     getSalonAgendaFeatures(me.salon_id),
     cabin ? Promise.resolve(0) : countUntouchedLeads(),
   ]);
-  const todayTasks = tasksDueTodayOrOverdue(allTasks, todayKey);
   const ua = headers().get('user-agent') ?? '';
   const { appointments } = agenda;
 
@@ -182,37 +181,11 @@ export default async function HoyPage() {
 
       <HoyTasksBlock tasks={todayTasks} />
 
-      {live.length > 0 && (
-        <>
-          <div className="mb-2.5 flex items-center gap-[7px]">
-            <span className="h-2 w-2 animate-pulseDot rounded-full bg-ok" />
-            <h2 className="text-body-lg font-bold tracking-[-.02em]">En cabina ahora</h2>
-          </div>
-          <div className="mb-[22px] flex flex-col gap-2.5">
-            {live.map(a => <LiveRow key={a.id} appt={a} cabin={cabin} />)}
-          </div>
-        </>
-      )}
-
-      {overdue.length > 0 && (
-        <>
-          <h2 className="mb-2.5 text-body-lg font-bold tracking-[-.02em]">Citas sin llegar</h2>
-          <div className="mb-[22px] grid grid-cols-1 gap-2.5 min-[1024px]:grid-cols-2">
-            {overdue.map(a => <HoyApptRow key={a.id} appt={a} late cabin={cabin} />)}
-          </div>
-        </>
-      )}
-
-      <h2 className="mb-2.5 text-body-lg font-bold tracking-[-.02em]">Siguientes</h2>
-      <div className="flex flex-col gap-2.5 pb-2.5">
-        {next.length === 0 && overdue.length === 0 && (
-          <EmptyState icon={CalendarCheck} title="No quedan citas pendientes hoy." />
-        )}
-        {next.length === 0 && overdue.length > 0 && (
-          <EmptyState title="Las que faltan están arriba, con retraso." />
-        )}
-        {next.map(a => <HoyApptRow key={a.id} appt={a} cabin={cabin} />)}
-      </div>
+      <HoyAgendaLists
+        appointments={appointments}
+        cabin={cabin}
+        markOverdue={features.overdueAppts}
+      />
 
       {!cabin && (
         <>
@@ -232,30 +205,3 @@ export default async function HoyPage() {
   );
 }
 
-function LiveRow({ appt, cabin }: { appt: AgendaAppt; cabin: boolean }) {
-  return (
-    <div className="flex items-center gap-3 rounded-row bg-ok-bg p-4">
-      <div className="min-w-0 flex-1">
-        <div className="text-body font-bold tracking-[-.01em]">{appt.client_label}</div>
-        <div className="text-caption font-semibold text-ok-fg">
-          {appt.service_name} · termina {fmt(minutesOfDay(appt.ends_at))}
-        </div>
-      </div>
-      {cabin && appt.client_id && (
-        <Link
-          href={`/clientas/${appt.client_id}`}
-          aria-label={`Ficha de ${appt.client_label}`}
-          className="grid h-11 w-11 shrink-0 place-items-center rounded-pill bg-white text-ink transition motion-safe:active:scale-[.96]"
-        >
-          <UserRound size={16} strokeWidth={2.2} />
-        </Link>
-      )}
-      <Link
-        href={appt.client_id ? `/agenda?appt=${appt.id}&close=1` : `/agenda?appt=${appt.id}`}
-        className="grid min-h-[44px] shrink-0 place-items-center rounded-icon bg-ok px-3.5 text-label font-bold text-white transition motion-safe:active:scale-[.97]"
-      >
-        Terminar
-      </Link>
-    </div>
-  );
-}

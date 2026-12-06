@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { pullMyRecentMetaLeads } from '@/app/actions/leads-sync';
 
 const EVERY_MS = 45_000;
+const MIN_GAP_MS = 20_000;
+let lastPull = 0;
 
 /** Fuera de la bandeja, sigue trayendo leads para el aviso. En Leads refresca la propia lista. */
 export default function LeadInboxPoll() {
@@ -19,6 +21,8 @@ export default function LeadInboxPoll() {
     const tick = async () => {
       if (!alive || busy || document.visibilityState === 'hidden') return;
       if (pathRef.current === '/leads') return;
+      if (Date.now() - lastPull < MIN_GAP_MS) return;
+      lastPull = Date.now();
       busy = true;
       try {
         await pullMyRecentMetaLeads();

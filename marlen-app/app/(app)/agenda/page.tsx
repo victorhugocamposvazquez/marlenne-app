@@ -24,6 +24,7 @@ export default async function AgendaPage({
     nombre?: string; hora?: string; servicio?: string; con?: string; strip?: string;
   };
 }) {
+  const waitingP = peekWaitlist();
   const parsed = Number(searchParams.day ?? 0);
   const day = Number.isFinite(parsed) ? parsed : 0;
   const stripParsed = Number(searchParams.strip ?? day);
@@ -61,7 +62,7 @@ export default async function AgendaPage({
 
   const [features, waitingPeek, dayAgenda, weekDays, stripBusy] = await Promise.all([
     getSalonAgendaFeatures(me.salon_id),
-    peekWaitlist(),
+    waitingP,
     mode === 'dia'
       ? getDayAgenda(dateFromOffset(day), teamIds)
       : Promise.resolve({ appointments: [], blocks: [] }),

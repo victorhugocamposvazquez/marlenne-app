@@ -9,6 +9,7 @@ import {
   type RemindChoice,
 } from '@/lib/personal-tasks';
 import type { TaskFilter, TaskScope, UnifiedTask } from '@/lib/tasks';
+import { dayKey, toTimestamp } from '@/lib/time';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 
@@ -88,6 +89,45 @@ function mapSalon(row: Record<string, unknown>, names: Map<string, string>): Uni
     assignee_staff_id: assignee,
     assignee_name: assignee ? (names.get(assignee) ?? null) : null,
   };
+}
+
+/** Solo lo que pinta Hoy: atrasadas o de hoy, y las hechas de hoy. */
+export async function listTasksForHoy(): Promise<UnifiedTask[]> {
+  const me = await getSession();
+  if (!me) return [];
+  const sb = createClient();
+  const today = dayKey(new Date());
+  const from = toTimestamp(today, 0);
+  const to = toTimestamp(today, 24 * 60);
+  const window = `and(done_at.is.null,due_at.lt.${to}),and(done_at.not.is.null,due_at.gte.${from},due_at.lt.${to})`;
+
+  const [salonRes, personalRes] = await Promise.all([
+    sb.from('salon_tasks')
+      .select('id, title, note, due_at, done_at, remind_at, assignee_staff_id, sort_order')
+      .eq('salon_id', me.salon_id)
+      .or(window)
+      .order('due_at')
+      .limit(80),
+    sb.from('personal_tasks')
+      .select('id, title, note, due_at, done_at, remind_at, sort_order')
+      .eq('user_id', me.id)
+      .or(window)
+      .order('due_at')
+      .limit(80),
+  ]);
+
+  const salonRows = salonRes.data ?? [];
+  const ids = [...new Set(salonRows.map(r => r.assignee_staff_id).filter(Boolean))] as string[];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const { data: staff } = await sb.from('staff').select('id, full_name').in('id', ids);
+    for (const s of staff ?? []) names.set(s.id as string, s.full_name as string);
+  }
+
+  return [
+    ...salonRows.map(row => mapSalon(row as Record<string, unknown>, names)),
+    ...(personalRes.data ?? []).map(row => mapPersonal(row as Record<string, unknown>)),
+  ];
 }
 
 export async function listUnifiedTasks(filter: TaskFilter = 'todas'): Promise<UnifiedTask[]> {

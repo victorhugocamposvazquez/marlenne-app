@@ -12,14 +12,16 @@ import { useWaConfirmTemplate } from '@/components/WaTemplateProvider';
 import { waConfirmMsg, waHref } from '@/lib/phone';
 import WhatsAppLink from '@/components/ui/WhatsAppLink';
 import ApptActionsMenu from '@/components/hoy/ApptActionsMenu';
+import type { StatusId } from '@/lib/categories';
 import type { AgendaAppt } from '@/lib/types';
 
 export default function HoyApptRow({
-  appt, late = false, cabin = false,
+  appt, late = false, cabin = false, onStatus,
 }: {
   appt: AgendaAppt;
   late?: boolean;
   cabin?: boolean;
+  onStatus?: (status: StatusId) => void;
 }) {
   const cat = catStyle(appt.category);
   const waTemplate = useWaConfirmTemplate();
@@ -34,7 +36,11 @@ export default function HoyApptRow({
     }, waTemplate),
   );
 
-  const set = (status: string) => {
+  const set = (status: StatusId) => {
+    if (onStatus) {
+      onStatus(status);
+      return;
+    }
     startTransition(async () => {
       const r = await updateStatus(createClient(), appt.id, status);
       if (r.ok) router.refresh();
