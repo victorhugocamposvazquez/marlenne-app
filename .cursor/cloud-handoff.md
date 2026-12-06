@@ -28,7 +28,7 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
-- 2026-12-06 — **PWA:** si la pantalla ya se abrió, sale al momento y se actualiza detrás. Hay que aceptar «Actualizar» en el móvil para coger el service worker nuevo.
+- 2026-12-06 — **PWA:** si la pantalla ya se abrió, sale al momento y se actualiza detrás. Hay que aceptar «Actualizar» en el móvil para coger el service worker nuevo. PR #85 → `main`.
 
 - 2026-12-06 — **Cargas:** sesión, centro y equipo se piden una vez por pantalla y el resto sale en paralelo. La PWA ya no espera a la caché para empezar la red. Una pantalla vista hace un momento no se vuelve a pedir. PR #84 → `main`.
 
