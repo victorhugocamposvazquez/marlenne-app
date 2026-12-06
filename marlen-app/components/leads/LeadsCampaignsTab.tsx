@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronDown, Megaphone } from 'lucide-react';
@@ -83,6 +83,21 @@ export default function LeadsCampaignsTab({
   const [openAdset, setOpenAdset] = useState<string | null>(null);
   const [adDetail, setAdDetail] = useState<LeadsCampaignAdDetailCtx | null>(null);
   const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (initialCampaigns.length > 0 || initialNeedsReconnect || initialMetaError) return;
+    let alive = true;
+    void listLeadCampaignStats(initialPeriod).then(res => {
+      if (!alive) return;
+      setCampaigns(res.campaigns);
+      setNeedsReconnect(res.needsReconnect);
+      setReconnectReason(res.reconnectReason);
+      setMetaError(res.metaError);
+      setOpenCamp(res.campaigns[0]?.campaignId ?? null);
+      setOpenAdset(null);
+    });
+    return () => { alive = false; };
+  }, [initialCampaigns.length, initialMetaError, initialNeedsReconnect, initialPeriod]);
 
   const load = (next: LeadCampaignPeriod) => {
     setPeriod(next);

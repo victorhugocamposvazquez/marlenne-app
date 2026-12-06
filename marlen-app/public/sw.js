@@ -87,62 +87,23 @@ async function matchPage(req) {
   return cache.match(pageCacheUrl(req));
 }
 
-async function sameBytes(a, b) {
-  if (a.byteLength !== b.byteLength) return false;
-  const [ha, hb] = await Promise.all([
-    crypto.subtle.digest('SHA-1', a),
-    crypto.subtle.digest('SHA-1', b),
-  ]);
-  const ua = new Uint8Array(ha);
-  const ub = new Uint8Array(hb);
-  for (let i = 0; i < ua.length; i += 1) if (ua[i] !== ub[i]) return false;
-  return true;
-}
+const revalidating = new Map();
 
-function pagePath(req) {
-  const url = new URL(req.url);
-  url.searchParams.delete('_rsc');
-  url.hash = '';
-  return `${url.pathname}${url.search}`;
-}
-
-const notifiedAt = new Map();
-
-async function notifyFresh(req) {
-  const path = pagePath(req);
-  const now = Date.now();
-  if (now - (notifiedAt.get(path) || 0) < 5000) return;
-  notifiedAt.set(path, now);
-  const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  for (const client of all) {
-    client.postMessage({ type: 'PAGE_FRESH', url: path });
-  }
-}
-
-/** Guarda la respuesta nueva. Avisa solo si cambió, para no refrescar en bucle. */
-async function revalidate(req) {
-  let res;
-  try {
-    res = await fetch(req);
-  } catch {
-    return;
-  }
-  if (!res || !res.ok || res.redirected || res.type !== 'basic') return;
-  const cached = await matchPage(req);
-  let changed = true;
-  try {
-    const freshBuf = await res.clone().arrayBuffer();
-    if (cached) {
-      const oldBuf = await cached.clone().arrayBuffer();
-      changed = !(await sameBytes(oldBuf, freshBuf));
-    }
-  } catch {
-    changed = true;
-  }
-  await rememberPage(req, res);
-  if (!changed) return;
-  await new Promise(resolve => setTimeout(resolve, 400));
-  await notifyFresh(req);
+/** Una sola actualización por pantalla. No vuelve a pedir la vista: eso se iba encolando. */
+function revalidate(req) {
+  const key = pageCacheUrl(req);
+  const current = revalidating.get(key);
+  if (current) return current;
+  const job = (async () => {
+    try {
+      const res = await fetch(req);
+      if (res && res.ok && !res.redirected && res.type === 'basic') await rememberPage(req, res);
+    } catch { /* la copia anterior sigue valiendo */ }
+  })().finally(() => {
+    if (revalidating.get(key) === job) revalidating.delete(key);
+  });
+  revalidating.set(key, job);
+  return job;
 }
 
 async function fetchAndStore(req) {

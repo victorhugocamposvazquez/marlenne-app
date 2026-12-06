@@ -402,6 +402,7 @@ export default function LeadsView({
             <Link
               key={lead.id}
               href={`/leads/${lead.id}`}
+              prefetch={false}
               className="mt-2 flex items-center gap-3 rounded-row px-3.5 py-3 no-underline"
               style={{ background: paint.bg }}
             >
