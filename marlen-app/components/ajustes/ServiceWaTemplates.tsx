@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { ChevronDown } from 'lucide-react';
 import { generateServiceWaTemplates, saveLeadTemplate, type ServiceWaRow } from '@/app/actions/leads';
 import { defaultServiceWaTemplate } from '@/lib/leads';
 
@@ -14,6 +15,7 @@ export default function ServiceWaTemplates({
 }) {
   const router = useRouter();
   const [note, setNote] = useState<string | null>(needsMigration ? 'Falta aplicar la migración de plantillas por servicio.' : null);
+  const [openId, setOpenId] = useState<string | null>(services[0]?.id ?? null);
   const [pending, start] = useTransition();
 
   const generate = () => {
@@ -45,16 +47,29 @@ export default function ServiceWaTemplates({
         {pending ? 'Generando…' : 'Generar las que faltan'}
       </button>
       {note && <p className="mt-2 text-label font-semibold text-ink-2">{note}</p>}
-      <ul className="mt-4 flex flex-col gap-4">
+      <ul className="mt-4 overflow-hidden rounded-row border border-surface-line">
         {services.map(service => (
-          <ServiceRow key={service.id} service={service} />
+          <ServiceRow
+            key={service.id}
+            service={service}
+            open={openId === service.id}
+            onToggle={() => setOpenId(current => (current === service.id ? null : service.id))}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function ServiceRow({ service }: { service: ServiceWaRow }) {
+function ServiceRow({
+  service,
+  open,
+  onToggle,
+}: {
+  service: ServiceWaRow;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const router = useRouter();
   const [body, setBody] = useState(service.body ?? '');
   const [note, setNote] = useState<string | null>(null);
@@ -69,32 +84,50 @@ function ServiceRow({ service }: { service: ServiceWaRow }) {
     });
   };
 
+  const panelId = `wa-panel-${service.id}`;
+
   return (
-    <li>
-      <label className="block text-label font-bold text-ink" htmlFor={`wa-${service.id}`}>
-        {service.name}
-      </label>
-      <textarea
-        id={`wa-${service.id}`}
-        value={body}
-        onChange={e => setBody(e.target.value)}
-        rows={3}
-        placeholder={defaultServiceWaTemplate(service.name)}
-        aria-label={`Plantilla de ${service.name}`}
-        className="mt-1 w-full rounded-field bg-surface-soft px-4 py-3 text-[16px] font-medium outline-none"
-      />
+    <li className="border-b border-surface-line last:border-b-0">
       <button
         type="button"
-        disabled={pending}
-        onClick={save}
-        className="mt-2 min-h-[44px] rounded-pill bg-surface-soft px-4 text-label font-bold text-ink disabled:opacity-50"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className="flex min-h-[48px] w-full items-center gap-2 px-4 text-left"
       >
-        {pending ? 'Guardando…' : 'Guardar'}
+        <ChevronDown
+          size={18}
+          strokeWidth={2.4}
+          className={`shrink-0 text-ink-3 transition ${open ? '' : '-rotate-90'}`}
+          aria-hidden
+        />
+        <span className="min-w-0 flex-1 truncate text-label font-bold text-ink">{service.name}</span>
       </button>
-      {note && (
-        <p className={`mt-1 text-label font-semibold ${note === 'Guardada.' ? 'text-ink-2' : 'text-danger-fg'}`}>
-          {note}
-        </p>
+      {open && (
+        <div id={panelId} className="px-4 pb-4">
+          <textarea
+            id={`wa-${service.id}`}
+            value={body}
+            onChange={e => setBody(e.target.value)}
+            rows={3}
+            placeholder={defaultServiceWaTemplate(service.name)}
+            aria-label={`Plantilla de ${service.name}`}
+            className="w-full rounded-field bg-surface-soft px-4 py-3 text-[16px] font-medium outline-none"
+          />
+          <button
+            type="button"
+            disabled={pending}
+            onClick={save}
+            className="mt-2 min-h-[44px] rounded-pill bg-surface-soft px-4 text-label font-bold text-ink disabled:opacity-50"
+          >
+            {pending ? 'Guardando…' : 'Guardar'}
+          </button>
+          {note && (
+            <p className={`mt-1 text-label font-semibold ${note === 'Guardada.' ? 'text-ink-2' : 'text-danger-fg'}`}>
+              {note}
+            </p>
+          )}
+        </div>
       )}
     </li>
   );
