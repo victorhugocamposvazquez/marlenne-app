@@ -12,8 +12,10 @@ import {
   leadTone,
   leadAdTitle,
   normalizeLeadDay,
+  defaultServiceWaTemplate,
   renderLeadTemplate,
   resolveLeadTemplate,
+  serviceTemplatesToCreate,
 } from '../lib/leads';
 
 test('las etiquetas tienen nombre y la de volver a llamar puede llevar día', () => {
@@ -42,6 +44,20 @@ test('la plantilla del anuncio gana a la de la campaña y a la del centro', () =
   assert.equal(resolveLeadTemplate({ ad: 'Del anuncio', campaign: 'De la campaña', salon: 'Del centro' }).scope, 'ad');
   assert.equal(resolveLeadTemplate({ campaign: 'De la campaña', salon: 'Del centro' }).body, 'De la campaña');
   assert.equal(resolveLeadTemplate({ salon: '  ' }).body.includes('{{nombre}}'), true);
+});
+
+test('la plantilla de un servicio nombra ese tratamiento', () => {
+  assert.equal(
+    defaultServiceWaTemplate('Láser'),
+    'Hola {{nombre}}, te escribo de {{centro}} por Láser. ¿Te va bien que te cuente?',
+  );
+  assert.deepEqual(
+    serviceTemplatesToCreate(
+      [{ id: 'a', name: 'Láser' }, { id: 'b', name: 'HIFU' }, { id: 'c', name: '  ' }],
+      ['a'],
+    ),
+    [{ serviceId: 'b', body: defaultServiceWaTemplate('HIFU') }],
+  );
 });
 
 test('el mensaje rellena nombre, campaña y anuncio', () => {

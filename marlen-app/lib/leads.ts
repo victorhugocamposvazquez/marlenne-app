@@ -18,6 +18,26 @@ export function leadAdTitle(headline: string | null | undefined, fallback?: stri
 export const DEFAULT_LEAD_WA =
   'Hola {{nombre}}, te escribo de {{centro}} por el anuncio {{anuncio}}. ¿Te va bien que te cuente?';
 
+/** Texto inicial de la plantilla de un servicio. El nombre queda escrito para poder retocarlo. */
+export function defaultServiceWaTemplate(serviceName: string) {
+  const name = serviceName.trim() || 'el tratamiento';
+  return `Hola {{nombre}}, te escribo de {{centro}} por ${name}. ¿Te va bien que te cuente?`;
+}
+
+/** Servicios activos que aún no tienen plantilla guardada. */
+export function serviceTemplatesToCreate(
+  services: { id: string; name: string }[],
+  existingServiceIds: string[],
+) {
+  const have = new Set(existingServiceIds);
+  return services
+    .filter(service => service.id && service.name.trim() && !have.has(service.id))
+    .map(service => ({
+      serviceId: service.id,
+      body: defaultServiceWaTemplate(service.name),
+    }));
+}
+
 export function resolveLeadTemplate(input: {
   ad?: string | null;
   campaign?: string | null;
