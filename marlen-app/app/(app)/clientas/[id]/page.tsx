@@ -9,17 +9,18 @@ export default async function ClientaPage({
   params: { id: string };
   searchParams: { tab?: string; editar?: string };
 }) {
-  const [me, data] = await Promise.all([requireCompany(), getClient(params.id)]);
+  const meP = requireCompany();
+  const [me, data, appointments, consents, templates, services] = await Promise.all([
+    meP,
+    getClient(params.id),
+    listClientAppointments(params.id),
+    listConsents(params.id),
+    meP.then(who => (who.role === 'admin' || who.role === 'reception' ? listSalonPackTemplates() : [])),
+    listServices(),
+  ]);
   const canEdit = me.role === 'admin' || me.role === 'reception';
   const { client, treatments, packs, clientPhotos } = data;
   if (!client) notFound();
-
-  const [appointments, consents, templates, services] = await Promise.all([
-    listClientAppointments(client.id),
-    listConsents(client.id),
-    canEdit ? listSalonPackTemplates() : Promise.resolve([]),
-    listServices(),
-  ]);
 
   return (
     <ClientaFicha

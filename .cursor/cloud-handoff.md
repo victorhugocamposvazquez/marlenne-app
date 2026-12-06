@@ -28,7 +28,7 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
-- 2026-12-06 — **Leads:** las plantillas por servicio van en acordeón. La primera sale abierta; el resto, cerrado. Una sola a la vez. PR #83 → `main`.
+- 2026-12-06 — **Cargas:** sesión, centro y equipo se piden una vez por pantalla y el resto sale en paralelo. La PWA ya no espera a la caché para empezar la red. Una pantalla vista hace un momento no se vuelve a pedir. PR #84 → `main`.
 
 - 2026-12-06 — **Leads:** plantilla de WhatsApp por servicio. Se genera y se edita en Ajustes → Leads. Al escribir, «Cambiar plantilla» elige otra. PR #82 → `main`. Falta aplicar `20261206190000_lead_wa_service.sql`.
 

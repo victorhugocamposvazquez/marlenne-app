@@ -30,7 +30,6 @@ export default async function AgendaPage({
   const strip = Number.isFinite(stripParsed) ? stripParsed : day;
   const mode = searchParams.mode === 'semana' ? 'semana' : 'dia';
   const [me, staff] = await Promise.all([requireCompany(), listStaff()]);
-  const features = await getSalonAgendaFeatures(me.salon_id);
   const all = agendaColumns(staff);
   const visible = me.role === 'provider' ? all.filter(p => p.id === me.id) : all;
   const team = visible.length > 0 ? visible : [{
@@ -60,7 +59,8 @@ export default async function AgendaPage({
   const busyProviderIds = providers.map(p => p.id);
   const weekProIds = selectedPro ? [selectedPro] : busyProviderIds;
 
-  const [waitingPeek, dayAgenda, weekDays, stripBusy] = await Promise.all([
+  const [features, waitingPeek, dayAgenda, weekDays, stripBusy] = await Promise.all([
+    getSalonAgendaFeatures(me.salon_id),
     peekWaitlist(),
     mode === 'dia'
       ? getDayAgenda(dateFromOffset(day), teamIds)

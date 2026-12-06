@@ -25,8 +25,11 @@ export default async function HoyPage() {
   const me = await requireSession();
   const cabin = me.role === 'provider';
   const todayKey = dayKey(new Date());
-  const [all, waiting, recalls, passkeyCount, allTasks, features, untouchedLeads] = await Promise.all([
-    listProviders(),
+  const providersP = listProviders().then(all => (cabin ? all.filter(p => p.id === me.id) : all));
+  const agendaP = providersP.then(providers => getDayAgenda(new Date(), providers.map(p => p.id)));
+  const [providers, agenda, waiting, recalls, passkeyCount, allTasks, features, untouchedLeads] = await Promise.all([
+    providersP,
+    agendaP,
     cabin ? Promise.resolve(0) : countWaitlist(),
     cabin ? Promise.resolve([]) : listRecalls(6),
     countMyPasskeys(),
@@ -36,8 +39,7 @@ export default async function HoyPage() {
   ]);
   const todayTasks = tasksDueTodayOrOverdue(allTasks, todayKey);
   const ua = headers().get('user-agent') ?? '';
-  const providers = cabin ? all.filter(p => p.id === me.id) : all;
-  const { appointments } = await getDayAgenda(new Date(), providers.map(p => p.id));
+  const { appointments } = agenda;
 
   const billable = appointments.filter(a => a.status !== 'noshow');
   const revenue = billable.reduce((s, a) => s + (a.price_cents ?? 0), 0) / 100;

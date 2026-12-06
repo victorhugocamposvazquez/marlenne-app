@@ -5,8 +5,9 @@ import { requireSession } from '@/lib/require-session';
 import { dayKey } from '@/lib/time';
 
 export default async function TareasPage() {
+  const tasksP = listUnifiedTasks('todas');
   await requireSession();
-  const tasks = await listUnifiedTasks('todas');
+  const tasks = await tasksP;
   const todayKey = dayKey(new Date());
 
   return (

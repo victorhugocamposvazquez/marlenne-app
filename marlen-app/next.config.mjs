@@ -7,6 +7,8 @@ const nextConfig = {
   },
   experimental: {
     typedRoutes: false,
+    // Sin esto cada toque vuelve a pedir la pantalla al servidor, aunque acabes de verla.
+    staleTimes: { dynamic: 30, static: 180 },
     serverComponentsExternalPackages: ['edge-tts-universal', 'mpg123-decoder', 'web-push'],
   },
   poweredByHeader: false,

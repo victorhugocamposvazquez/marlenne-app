@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { chunkIds, fetchAllPages } from '@/lib/supabase/fetch-all';
 import { toTimestamp, dateFromOffset, dayKey, offsetFromDay, weekMondayOffset, isRecallDue } from '@/lib/time';
@@ -7,92 +8,69 @@ import { listClientPacks, listPackTemplates, listSalonPacks } from '@/lib/pack-w
 import { DEFAULT_VOICE_PREFS } from '@/hooks/voice-prefs';
 import { personalSalonIdFromPrefs, workspaceFromPrefs } from '@/lib/personal-tasks';
 import { voiceFromStaffPrefs } from '@/lib/staff-app-prefs';
-import { salonAgendaFeaturesFromRow, type SalonAgendaFeatures } from '@/lib/salon-features';
+import { loadSalonSnap } from '@/lib/salon-snap';
+import type { SalonAgendaFeatures } from '@/lib/salon-features';
 import type {
   AgendaAppt, AgendaBlock, ClientListRow, ClientOption, ClientPack, ClientRow, Consent, PackTemplate, Provider,
   RecallRow, ServiceCategory, ServiceOption, TreatmentPhoto, TreatmentRow, WaitItem, WeekDay,
 } from '@/lib/types';
 
 export async function getSalonAgendaFeatures(salonId: string): Promise<SalonAgendaFeatures> {
-  try {
-    const sb = createClient();
-    const { data, error } = await sb
-      .from('salons')
-      .select('feature_appt_payment, feature_overdue_appts')
-      .eq('id', salonId)
-      .maybeSingle();
-    if (error && /feature_appt_payment|feature_overdue_appts/i.test(error.message)) {
-      return salonAgendaFeaturesFromRow(null);
-    }
-    return salonAgendaFeaturesFromRow(data);
-  } catch {
-    return salonAgendaFeaturesFromRow(null);
-  }
+  return (await loadSalonSnap(salonId)).features;
 }
 
-export async function getSession() {
+type StaffSelf = {
+  id: string;
+  full_name: string;
+  role: 'admin' | 'reception' | 'provider';
+  salon_id: string;
+  initials: string | null;
+  color: string | null;
+  job_title: string | null;
+  app_prefs: unknown;
+};
+
+const loadStaffRow = cache(async (staffId: string): Promise<StaffSelf | null> => {
+  const sb = createClient();
+  const { data } = await sb
+    .from('staff')
+    .select('id, full_name, role, salon_id, initials, color, job_title, app_prefs')
+    .eq('id', staffId)
+    .maybeSingle();
+  return (data as StaffSelf | null) ?? null;
+});
+
+/** Sesión, ficha y centro: una vez por petición aunque la pidan el layout y la página. */
+export const getSession = cache(async () => {
   try {
     const sb = createClient();
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return null;
-    const { data } = await sb
-      .from('staff')
-      .select('id, full_name, role, salon_id, initials, color, job_title, app_prefs')
-      .eq('id', user.id)
-      .maybeSingle();
+    const data = await loadStaffRow(user.id);
     if (!data) return null;
-    let salonName = 'Tu centro';
-    let waConfirmTemplate: string | null = null;
-    const salonFull = await sb
-      .from('salons')
-      .select('name, wa_confirm_template')
-      .eq('id', data.salon_id)
-      .maybeSingle();
-    if (salonFull.error && /wa_confirm_template/i.test(salonFull.error.message)) {
-      const again = await sb.from('salons').select('name').eq('id', data.salon_id).maybeSingle();
-      salonName = (again.data?.name as string | undefined) ?? salonName;
-    } else if (salonFull.data) {
-      salonName = (salonFull.data.name as string | undefined) ?? salonName;
-      const raw = (salonFull.data as { wa_confirm_template?: string | null }).wa_confirm_template;
-      waConfirmTemplate = raw?.trim() ? raw : null;
-    }
-    let hasPersonal = Boolean(personalSalonIdFromPrefs(data.app_prefs));
-    if (!hasPersonal) {
-      const { data: personalSalon } = await sb
-        .from('salons')
-        .select('id')
-        .eq('kind', 'personal')
-        .eq('owner_user_id', user.id)
-        .maybeSingle();
-      hasPersonal = Boolean(personalSalon?.id);
-    }
+    const salon = await loadSalonSnap(data.salon_id);
     return {
-      id: data.id as string,
-      full_name: data.full_name as string,
-      role: data.role as 'admin' | 'reception' | 'provider',
-      salon_id: data.salon_id as string,
-      initials: (data.initials as string | null) ?? null,
-      color: (data.color as string | null) ?? null,
-      job_title: (data.job_title as string | null) ?? null,
+      id: data.id,
+      full_name: data.full_name,
+      role: data.role,
+      salon_id: data.salon_id,
+      initials: data.initials,
+      color: data.color,
+      job_title: data.job_title,
       email: user.email ?? '',
-      salon_name: salonName,
-      wa_confirm_template: waConfirmTemplate,
+      salon_name: salon.name,
+      wa_confirm_template: salon.waConfirmTemplate,
       workspace: workspaceFromPrefs(data.app_prefs),
-      has_personal: hasPersonal,
+      has_personal: Boolean(personalSalonIdFromPrefs(data.app_prefs)),
     };
   } catch {
     return null;
   }
-}
+});
 
 export async function getStaffVoicePrefs(staffId: string) {
   try {
-    const sb = createClient();
-    const { data } = await sb
-      .from('staff')
-      .select('app_prefs')
-      .eq('id', staffId)
-      .maybeSingle();
+    const data = await loadStaffRow(staffId);
     const voice = voiceFromStaffPrefs(data?.app_prefs);
     return voice ? { ...DEFAULT_VOICE_PREFS, ...voice } : null;
   } catch {
@@ -100,19 +78,26 @@ export async function getStaffVoicePrefs(staffId: string) {
   }
 }
 
-export async function listStaff(opts?: { includeInactive?: boolean }): Promise<Provider[]> {
+async function queryStaff(includeInactive: boolean): Promise<Provider[]> {
   try {
     const sb = createClient();
     let query = sb
       .from('staff')
       .select('id, full_name, initials, role, job_title, color, is_active, cabin_id')
       .order('sort_order');
-    if (!opts?.includeInactive) query = query.eq('is_active', true);
+    if (!includeInactive) query = query.eq('is_active', true);
     const { data } = await query;
     return (data ?? []) as Provider[];
   } catch {
     return [];
   }
+}
+
+const listActiveStaff = cache(() => queryStaff(false));
+const listAllStaff = cache(() => queryStaff(true));
+
+export async function listStaff(opts?: { includeInactive?: boolean }): Promise<Provider[]> {
+  return opts?.includeInactive ? listAllStaff() : listActiveStaff();
 }
 
 export const listProviders = async () =>
@@ -426,39 +411,20 @@ export async function listClients(): Promise<ClientListRow[]> {
   }));
 }
 
-async function treatmentPhotosByTreatmentId(
-  sb: ReturnType<typeof createClient>,
-  treatmentIds: string[],
-): Promise<Map<string, TreatmentPhoto[]>> {
-  const byTreatment = new Map<string, TreatmentPhoto[]>();
-  if (!treatmentIds.length) return byTreatment;
-
-  for (const chunk of chunkIds(treatmentIds)) {
-    const { data, error } = await sb
-      .from('treatment_photos')
-      .select('id, treatment_id, kind, zone, session_no, storage_path, taken_at')
-      .in('treatment_id', chunk);
-    if (error) return byTreatment;
-    for (const row of data ?? []) {
-      const treatmentId = row.treatment_id as string;
-      const list = byTreatment.get(treatmentId) ?? [];
-      list.push({
-        id: row.id as string,
-        kind: row.kind as TreatmentPhoto['kind'],
-        zone: (row.zone as string | null) ?? null,
-        session_no: (row.session_no as number | null) ?? null,
-        storage_path: row.storage_path as string,
-        taken_at: row.taken_at as string,
-      });
-      byTreatment.set(treatmentId, list);
-    }
-  }
-  return byTreatment;
+function photoFromRow(row: Record<string, unknown>): TreatmentPhoto {
+  return {
+    id: row.id as string,
+    kind: row.kind as TreatmentPhoto['kind'],
+    zone: (row.zone as string | null) ?? null,
+    session_no: (row.session_no as number | null) ?? null,
+    storage_path: row.storage_path as string,
+    taken_at: row.taken_at as string,
+  };
 }
 
 export async function getClient(id: string) {
   const sb = createClient();
-  const [client, treatmentsRes, packs, loose] = await Promise.all([
+  const [client, treatmentsRes, packs, photosRes] = await Promise.all([
     sb.from('clients').select('*').eq('id', id).maybeSingle(),
     sb.from('treatments')
       .select(`
@@ -471,13 +437,26 @@ export async function getClient(id: string) {
       .order('opened_at', { ascending: false }),
     listClientPacks(sb, id),
     sb.from('treatment_photos')
-      .select('id, kind, zone, session_no, storage_path, taken_at')
+      .select('id, treatment_id, kind, zone, session_no, storage_path, taken_at')
       .eq('client_id', id)
-      .is('treatment_id', null)
       .order('taken_at', { ascending: false }),
   ]);
+  const photosByTx = new Map<string, TreatmentPhoto[]>();
+  const clientPhotos: TreatmentPhoto[] = [];
+  if (!photosRes.error) {
+    for (const row of (photosRes.data ?? []) as Record<string, unknown>[]) {
+      const photo = photoFromRow(row);
+      const treatmentId = row.treatment_id as string | null;
+      if (!treatmentId) {
+        clientPhotos.push(photo);
+        continue;
+      }
+      const list = photosByTx.get(treatmentId) ?? [];
+      list.push(photo);
+      photosByTx.set(treatmentId, list);
+    }
+  }
   const base = (treatmentsRes.data ?? []) as unknown as Omit<TreatmentRow, 'treatment_photos'>[];
-  const photosByTx = await treatmentPhotosByTreatmentId(sb, base.map(t => t.id));
   const treatments: TreatmentRow[] = base.map(t => ({
     ...t,
     treatment_photos: photosByTx.get(t.id) ?? [],
@@ -486,7 +465,7 @@ export async function getClient(id: string) {
     client: (client.data ?? null) as ClientRow | null,
     treatments,
     packs,
-    clientPhotos: (loose.error ? [] : loose.data ?? []) as TreatmentPhoto[],
+    clientPhotos,
   };
 }
 
