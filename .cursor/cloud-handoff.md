@@ -28,6 +28,8 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
+- 2026-12-06 — **Citas:** al guardar, la cita se pinta en la agenda al momento. La recarga de ese día va a la red, no se queda con la copia anterior. Las semanas de una recurrente, salvo la primera, salen a la vez.
+
 - 2026-12-06 — **Leads:** ir y volver ya no acumula peticiones. La bandeja no espera a Meta, cada ficha no se repregunta al pasar por la lista, y la PWA no relanza la pantalla al actualizar la copia. PR #86 → `main`.
 
 - 2026-12-06 — **PWA:** si la pantalla ya se abrió, sale al momento y se actualiza detrás. Hay que aceptar «Actualizar» en el móvil para coger el service worker nuevo. PR #85 → `main`.

@@ -24,6 +24,10 @@ self.addEventListener('message', event => {
   const type = event.data && event.data.type;
   if (type === 'SKIP_WAITING') self.skipWaiting();
   if (type === 'CLEAR_PAGES') event.waitUntil(caches.delete(PAGES));
+  if (type === 'BYPASS_NEXT' && event.data.pathname) {
+    bypassNext.add(event.data.pathname);
+    if (event.ports && event.ports[0]) event.ports[0].postMessage('ok');
+  }
 });
 
 self.addEventListener('activate', event => {
@@ -88,15 +92,26 @@ async function matchPage(req) {
 }
 
 const revalidating = new Map();
+const pageGen = new Map();
+const bypassNext = new Set();
 
-/** Una sola actualización por pantalla. No vuelve a pedir la vista: eso se iba encolando. */
+function bumpGen(req) {
+  const key = pageCacheUrl(req);
+  const gen = (pageGen.get(key) || 0) + 1;
+  pageGen.set(key, gen);
+  return { key, gen };
+}
+
+/** Una sola actualización por pantalla. Una carga más nueva no la pisa una vieja. */
 function revalidate(req) {
   const key = pageCacheUrl(req);
   const current = revalidating.get(key);
   if (current) return current;
+  const { gen } = bumpGen(req);
   const job = (async () => {
     try {
       const res = await fetch(req);
+      if (pageGen.get(key) !== gen) return;
       if (res && res.ok && !res.redirected && res.type === 'basic') await rememberPage(req, res);
     } catch { /* la copia anterior sigue valiendo */ }
   })().finally(() => {
@@ -107,9 +122,10 @@ function revalidate(req) {
 }
 
 async function fetchAndStore(req) {
+  const { key, gen } = bumpGen(req);
   try {
     const res = await fetch(req);
-    if (res && res.ok) void rememberPage(req, res.clone());
+    if (pageGen.get(key) === gen && res && res.ok) void rememberPage(req, res.clone());
     return res;
   } catch {
     const cached = await matchPage(req);
@@ -121,8 +137,16 @@ async function fetchAndStore(req) {
  * Si ya vimos esa pantalla, sale al momento y la red actualiza detrás.
  * La primera vez, o un prefetch parcial, va a la red.
  */
+function takeBypass(req) {
+  const path = new URL(req.url).pathname;
+  if (!bypassNext.has(path)) return false;
+  bypassNext.delete(path);
+  return true;
+}
+
 async function openPage(req) {
   if (isPartialPrefetch(req)) return fetch(req);
+  if (takeBypass(req)) return fetchAndStore(req);
   const cached = await matchPage(req);
   if (cached) return cached;
   return fetchAndStore(req);
