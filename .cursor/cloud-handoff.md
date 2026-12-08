@@ -28,6 +28,8 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
+- 2026-12-08 — **Buscar clienta:** al escribir Belén en la cita, la lista sale con una consulta de quien empieza por el texto. Ya no se cuenta el fichero entero antes de pintar. PR #90 → `main`.
+
 - 2026-12-06 — **Clientas:** al buscar, quien empieza por el texto sale antes que quien solo lo lleva al final (Ana delante de Adriana y Susana). PR #89 → `main`.
 
 - 2026-12-06 — **Hoy:** las tareas de hoy se piden solas, en cabina y hecha cambian la fila al momento, el tratamiento mira un solo hueco, al abrir solo se prepara la agenda y la papelera de leads se carga al abrirla. PR #88 → `main`.
