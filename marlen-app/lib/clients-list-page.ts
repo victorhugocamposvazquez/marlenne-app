@@ -3,6 +3,7 @@ import { chunkIds } from '@/lib/supabase/fetch-all';
 import { toTimestamp, dateFromOffset, dayKey } from '@/lib/time';
 import { packExpired, packRemaining } from '@/lib/packs';
 import { fold } from '@/lib/voice';
+import { rankedTierStep } from '@/lib/client-pick';
 import { scoreClient } from '@/lib/voice-clients';
 import type { ClientListRow, ClientOption } from '@/lib/types';
 
@@ -222,9 +223,38 @@ function nameNeedle(raw: string, useFold: boolean) {
   return { digits, name, col: useFold ? 'name_fold' : 'full_name' };
 }
 
+type NameTier = { pattern: string; exclude: string[] };
+
+async function readNameTier(
+  sb: ReturnType<typeof createClient>,
+  select: string,
+  col: string,
+  tier: NameTier,
+  from: number,
+  n: number,
+): Promise<unknown[] | null> {
+  let query = sb.from('clients').select(select).ilike(col, tier.pattern);
+  for (const pattern of tier.exclude) query = query.not(col, 'ilike', pattern);
+  const { data, error } = await query.order('full_name').range(from, from + n - 1);
+  if (error) return null;
+  return data ?? [];
+}
+
+async function countNameTier(
+  sb: ReturnType<typeof createClient>,
+  col: string,
+  tier: NameTier,
+): Promise<number | null> {
+  let query = sb.from('clients').select('id', { count: 'exact', head: true }).ilike(col, tier.pattern);
+  for (const pattern of tier.exclude) query = query.not(col, 'ilike', pattern);
+  const { count, error } = await query;
+  if (error) return null;
+  return count ?? 0;
+}
+
 /**
  * Primero quien empieza por la búsqueda, luego quien la lleva al final.
- * El orden alfabético metía Adriana y Susana delante de Ana.
+ * «Belén» sale con una sola consulta: no se cuenta el fichero antes de pintar.
  * null = esta búsqueda es de teléfono y sigue el camino de siempre.
  */
 async function loadRankedNameRows(
@@ -236,29 +266,29 @@ async function loadRankedNameRows(
   limit: number,
 ): Promise<unknown[] | null> {
   const { digits, name, col } = nameNeedle(raw, useFold);
-  if (name.length < 2 || digits.length >= 3) return null;
-  const starts = `${col}.ilike.${name}%,${col}.ilike.% ${name}%`;
-  const counted = await sb.from('clients').select('id', { count: 'exact', head: true }).or(starts);
-  if (counted.error) return null;
-  const prefixCount = counted.count ?? 0;
+  if (name.length < 2 || digits.length >= 3 || limit <= 0) return null;
+  const tiers: NameTier[] = [
+    { pattern: `${name}%`, exclude: [] },
+    { pattern: `% ${name}%`, exclude: [`${name}%`] },
+    { pattern: `%${name}%`, exclude: [`${name}%`, `% ${name}%`] },
+  ];
+  let skip = offset;
   const rows: unknown[] = [];
-  if (offset < prefixCount) {
-    const end = Math.min(offset + limit, prefixCount) - 1;
-    const { data, error } = await sb.from('clients').select(select).or(starts).order('full_name').range(offset, end);
-    if (error) return null;
-    rows.push(...(data ?? []));
-  }
-  const need = limit - rows.length;
-  if (need > 0) {
-    const restFrom = Math.max(0, offset - prefixCount);
-    const { data, error } = await sb.from('clients').select(select)
-      .ilike(col, `%${name}%`)
-      .not(col, 'ilike', `${name}%`)
-      .not(col, 'ilike', `% ${name}%`)
-      .order('full_name')
-      .range(restFrom, restFrom + need - 1);
-    if (error) return null;
-    rows.push(...(data ?? []));
+  for (const tier of tiers) {
+    const need = limit - rows.length;
+    if (need <= 0) break;
+    const page = await readNameTier(sb, select, col, tier, skip, need);
+    if (page === null) return rows.length ? rows : null;
+    const step = rankedTierStep(skip, page.length, need);
+    if (step === 'done') return [...rows, ...page];
+    if (step === 'next') {
+      rows.push(...page);
+      skip = 0;
+      continue;
+    }
+    const total = await countNameTier(sb, col, tier);
+    if (total === null) return rows.length ? rows : null;
+    skip = Math.max(0, skip - total);
   }
   return rows;
 }

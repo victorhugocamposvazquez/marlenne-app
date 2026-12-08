@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filterClientOptions, nameSearchRank } from '../lib/client-pick';
+import { filterClientOptions, nameSearchRank, rankedTierStep } from '../lib/client-pick';
 import type { ClientOption } from '../lib/types';
 
 const clients: ClientOption[] = [
@@ -28,6 +28,12 @@ test('Ana sale antes que Susana y Adriana', () => {
   assert.deepEqual(filterClientOptions(rows, 'ana').map(c => c.id), ['a', 'm', 'd', 's']);
   assert.equal(nameSearchRank('Ana López', 'ana'), 0);
   assert.equal(nameSearchRank('Adriana', 'ana'), 2);
+});
+
+test('la primera página no cuenta el fichero si ya hay quien empieza', () => {
+  assert.equal(rankedTierStep(0, 40, 40), 'done');
+  assert.equal(rankedTierStep(0, 3, 40), 'next');
+  assert.equal(rankedTierStep(40, 0, 40), 'count');
 });
 
 test('filtra por teléfono a partir de 3 dígitos', () => {

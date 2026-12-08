@@ -25,6 +25,17 @@ export function compareNameSearch(aName: string, bName: string, query: string) {
   return nameSortKey(aName).localeCompare(nameSortKey(bName), 'es');
 }
 
+/**
+ * La primera pantalla pide solo quien empieza por el texto.
+ * No se cuenta el fichero entero: si esa página llena, se acaba.
+ * Si viene vacía más adelante, hay que contar ese grupo para seguir.
+ */
+export function rankedTierStep(skip: number, received: number, need: number): 'done' | 'next' | 'count' {
+  if (need <= 0 || received >= need) return 'done';
+  if (received > 0 || skip === 0) return 'next';
+  return 'count';
+}
+
 /** Filtra por nombre o teléfono. Sin texto, devuelve todas: la lista no se esconde. */
 export function filterClientOptions(clients: ClientOption[], query: string): ClientOption[] {
   const q = fold(query);
