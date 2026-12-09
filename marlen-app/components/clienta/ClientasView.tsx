@@ -139,6 +139,14 @@ export default function ClientasView({
     prevSearch.current = debouncedQ;
   }, [debouncedQ, resetAndFetch, initialClients, initialTotal]);
 
+  // Si la lista llega de nuevo (alta desde agenda), actualiza sin esperar a buscar.
+  useEffect(() => {
+    if (debouncedQ.length >= 2) return;
+    setClients(initialClients);
+    setTotal(initialTotal);
+    setNextOffset(initialClients.length);
+  }, [initialClients, initialTotal, debouncedQ.length]);
+
   useEffect(() => {
     if (debouncedQ.length < 2) {
       setSearchTotal(null);
