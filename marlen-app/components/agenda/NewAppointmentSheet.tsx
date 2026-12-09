@@ -13,9 +13,11 @@ import { inputCls, useCloseSheet } from '@/components/Sheet';
 import SheetShell, { SheetGrab, SheetHandle, useSheetShellClose } from '@/components/SheetShell';
 import { avatarColor, catStyle, initials } from '@/lib/categories';
 import { loadClientPickerSearch } from '@/app/actions/client-list';
+import { createClientRecord as createClientFicha } from '@/app/actions/clients';
 import LineSearch from '@/components/LineSearch';
 import { syncAppointmentReminderAction } from '@/app/actions/reminder-sync';
 import { cancelAppointment, createAppointment, createRecurringAppointments, updateAppointment, slotsFor } from '@/lib/agenda-write';
+import { bypassPageCache } from '@/hooks/bypass-page-cache';
 import { createClient } from '@/lib/supabase/client';
 import { alignStripStart, DAY_END, dateFromOffset, dayKey, durLbl, fmt, minutesOfDay, offsetFromDay, skipSunday, toTimestamp } from '@/lib/time';
 import { slotFits } from '@/lib/place-slots';
@@ -452,15 +454,29 @@ export function NewAppointmentSheetBody({
       const sb = createClient();
       let clientPackId = owned?.id;
       let soldLabel: string | null = owned ? packLabel(owned) : null;
+      let bookedClientId = client?.id;
+      const bookedPhone = client?.phone ?? null;
+
+      // «Nueva clienta» desde la agenda: ficha real, para que salga en Clientas.
+      if (!bookedClientId && who.trim().length >= 2) {
+        const created = await createClientFicha({ full_name: who.trim() });
+        if (!created.ok || !created.id) {
+          waWin?.close();
+          toast(created.error ?? 'No se ha podido crear la ficha', 'err');
+          return;
+        }
+        bookedClientId = created.id;
+        void bypassPageCache('/clientas');
+      }
 
       if (!editing && !clientPackId && tpl) {
-        if (!client?.id) {
+        if (!bookedClientId) {
           waWin?.close();
           toast('Elige clienta para asignar el bono', 'err');
           return;
         }
         const sold = await sellPack(sb, {
-          ownerClientId: client.id,
+          ownerClientId: bookedClientId,
           templateId: tpl.id,
           name: tpl.name,
           serviceId: tpl.service_id ?? service.id,
@@ -479,8 +495,7 @@ export function NewAppointmentSheetBody({
       }
 
       const recurInput = {
-        clientId: client?.id,
-        clientName: client ? undefined : who,
+        clientId: bookedClientId,
         serviceId: service.id,
         providerId,
         startMin,
@@ -490,8 +505,7 @@ export function NewAppointmentSheetBody({
       if (editing) {
         r = await updateAppointment(sb, {
           id: editing.id,
-          clientId: client?.id,
-          clientName: client ? undefined : who,
+          clientId: bookedClientId,
           serviceId: service.id,
           providerId,
           date: bookDay,
@@ -537,7 +551,7 @@ export function NewAppointmentSheetBody({
           id,
           provider_id: providerId,
           provider_name: staff?.full_name ?? '',
-          client_id: client?.id ?? null,
+          client_id: bookedClientId ?? null,
           client_label: who,
           service_id: service.id,
           service_name: service.name,
@@ -554,7 +568,7 @@ export function NewAppointmentSheetBody({
           treatment_id: null,
           session_no: null,
           note: null,
-          client_phone: client?.phone ?? null,
+          client_phone: bookedPhone,
           confirmed_at: null,
           client_pack_id: clientPackId ?? null,
           pack_name: soldLabel,
@@ -587,7 +601,7 @@ export function NewAppointmentSheetBody({
       requestClose();
       if (draftHref && savedId) {
         const token = await issueAppointmentLink(sb, savedId);
-        const href = waHref(client?.phone, waConfirmMsg({
+        const href = waHref(bookedPhone, waConfirmMsg({
           clientLabel: who,
           service: service.name,
           startsAt: toTimestamp(bookDay, startMin),
