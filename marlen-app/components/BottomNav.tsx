@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Home, Calendar, Users, Settings, Plus, MoreVertical } from 'lucide-react';
 import { usePrefetchOk } from '@/hooks/net-client';
 import { shallowSet, useShallowParam } from '@/hooks/useShallowQuery';
+
+const PRIMARY = new Set(['/hoy', '/agenda', '/clientas']);
 
 export default function BottomNav({
   role,
@@ -15,6 +17,7 @@ export default function BottomNav({
   account?: ReactNode;
 }) {
   const path = usePathname();
+  const router = useRouter();
   const prefetchOk = usePrefetchOk();
   const creating = useShallowParam('new');
   const editing = useShallowParam('appt');
@@ -31,10 +34,14 @@ export default function BottomNav({
 
   const Item = ({ href, icon: Icon, label }: { href: string; icon: typeof Home; label: string }) => {
     const active = on(href);
+    const warm = PRIMARY.has(href);
     return (
       <Link
         href={href}
-        prefetch={prefetchOk ? undefined : false}
+        prefetch={warm || prefetchOk ? undefined : false}
+        onPointerDown={() => {
+          if (warm) router.prefetch(href);
+        }}
         className="flex min-h-[44px] flex-col items-center justify-center gap-px no-underline"
         style={{ color: active ? 'rgb(var(--c-ink))' : 'rgb(var(--c-ink-3))' }}
       >
