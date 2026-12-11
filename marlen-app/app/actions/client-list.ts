@@ -3,6 +3,7 @@
 import { CLIENT_LIST_PAGE } from '@/lib/client-list-size';
 import {
   countClientsSearch,
+  enrichClientsByIds,
   findSimilarClients,
   getClientPickerOption,
   listClientPickerInitial,
@@ -30,6 +31,11 @@ export async function loadClientsPage(
 
 export async function countClientSearch(query: string): Promise<number | null> {
   return countClientsSearch(query);
+}
+
+/** Completa la página ya visible (próxima cita, última visita, bonos, tratamientos). */
+export async function enrichClientList(ids: string[]): Promise<ClientListRow[]> {
+  return enrichClientsByIds(ids);
 }
 
 export async function loadSimilarClients(name: string, phone: string): Promise<ClientOption[]> {

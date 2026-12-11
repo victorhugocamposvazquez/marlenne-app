@@ -202,6 +202,26 @@ async function enrichClientRows(rows: RawClientRow[]): Promise<ClientListRow[]> 
   }));
 }
 
+/** Citas, bonos y tratamientos de unas fichas ya pintadas. El orden de `ids` se conserva. */
+export async function enrichClientsByIds(ids: string[]): Promise<ClientListRow[]> {
+  const unique = [...new Set(ids)].slice(0, CLIENT_LIST_PAGE);
+  if (!unique.length) return [];
+  const sb = createClient();
+  const raw: RawClientRow[] = [];
+  for (const chunk of chunkIds(unique, 80)) {
+    const { data, error } = await sb.from('clients').select(CLIENT_SELECT).in('id', chunk);
+    if (error || !data) continue;
+    raw.push(...(data as unknown as RawClientRow[]));
+  }
+  if (!raw.length) return [];
+  const byId = new Map(raw.map(row => [row.id, row]));
+  const ordered = unique.flatMap(id => {
+    const row = byId.get(id);
+    return row ? [row] : [];
+  });
+  return enrichClientRows(ordered);
+}
+
 function bareClientRows(rows: RawClientRow[]): ClientListRow[] {
   return rows.map(c => ({
     id: c.id,

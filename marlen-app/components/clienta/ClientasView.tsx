@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, Loader2, Plus, Search, X } from 'lucide-react';
-import { loadClientsPage, countClientSearch } from '@/app/actions/client-list';
+import { loadClientsPage, countClientSearch, enrichClientList } from '@/app/actions/client-list';
 import LineSearch from '@/components/LineSearch';
 import Chip from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
@@ -71,6 +71,25 @@ function mergeClients(prev: ClientListRow[], next: ClientListRow[]) {
   return out;
 }
 
+function sameClientIds(a: ClientListRow[], b: ClientListRow[]) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i].id !== b[i].id) return false;
+  return true;
+}
+
+/** Sustituye fichas ya pintadas. No reordena ni quita a quien se cargó después. */
+function mergeEnrichment(prev: ClientListRow[], enriched: ClientListRow[]) {
+  const byId = new Map(enriched.map(c => [c.id, c]));
+  let changed = false;
+  const next = prev.map(c => {
+    const row = byId.get(c.id);
+    if (!row) return c;
+    changed = true;
+    return row;
+  });
+  return changed ? next : prev;
+}
+
 export default function ClientasView({
   initialClients,
   initialTotal,
@@ -96,6 +115,9 @@ export default function ClientasView({
   const [searching, setSearching] = useState(false);
   const searchGen = useRef(0);
   const prevSearch = useRef('');
+  const enrichedInitial = useRef<ClientListRow[] | null>(null);
+  const debouncedQRef = useRef(debouncedQ);
+  debouncedQRef.current = debouncedQ;
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedQ(q.trim()), 280);
@@ -132,7 +154,8 @@ export default function ClientasView({
     if (debouncedQ.length >= 2) {
       resetAndFetch(debouncedQ);
     } else if (prevSearch.current.length >= 2 && debouncedQ.length === 0) {
-      setClients(initialClients);
+      const base = enrichedInitial.current ?? initialClients;
+      setClients(base);
       setTotal(initialTotal);
       setNextOffset(initialClients.length);
     }
@@ -142,10 +165,31 @@ export default function ClientasView({
   // Si la lista llega de nuevo (alta desde agenda), actualiza sin esperar a buscar.
   useEffect(() => {
     if (debouncedQ.length >= 2) return;
-    setClients(initialClients);
+    const enriched = enrichedInitial.current;
+    const base = enriched && sameClientIds(enriched, initialClients) ? enriched : initialClients;
+    setClients(base);
     setTotal(initialTotal);
     setNextOffset(initialClients.length);
   }, [initialClients, initialTotal, debouncedQ.length]);
+
+  // Citas y bonos de la primera página, sobre la misma lista. Búsqueda y filtro no se tocan.
+  useEffect(() => {
+    const ids = initialClients.map(c => c.id);
+    if (!ids.length) {
+      enrichedInitial.current = null;
+      return;
+    }
+    let stop = false;
+    void enrichClientList(ids).then(rows => {
+      if (stop) return;
+      enrichedInitial.current = rows;
+      if (debouncedQRef.current.length >= 2) return;
+      setClients(prev => mergeEnrichment(prev, rows));
+    });
+    return () => {
+      stop = true;
+    };
+  }, [initialClients]);
 
   useEffect(() => {
     if (debouncedQ.length < 2) {

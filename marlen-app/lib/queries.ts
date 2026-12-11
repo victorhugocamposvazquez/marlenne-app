@@ -1,6 +1,6 @@
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
-import { chunkIds, fetchAllPages } from '@/lib/supabase/fetch-all';
+import { chunkIds, fetchAllPages, SUPABASE_PAGE_SIZE } from '@/lib/supabase/fetch-all';
 import { toTimestamp, dateFromOffset, dayKey, offsetFromDay, weekMondayOffset, isRecallDue } from '@/lib/time';
 import { APPT_SELECT, APPT_SELECT_CORE, APPT_SELECT_PAID, mapAppt } from '@/lib/agenda-appt';
 import { packExpired, packRemaining } from '@/lib/packs';
@@ -524,51 +524,82 @@ export async function signedPhotoUrls(paths: string[]) {
   return map;
 }
 
+type IdRow = { client_id: string | null };
+
+/** Todas las fichas de la consulta, página a página. Un error corta y deja lo ya leído. */
+async function collectClientIds(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: IdRow[] | null; error: { message: string } | null }>,
+): Promise<Set<string>> {
+  const ids = new Set<string>();
+  let from = 0;
+  for (;;) {
+    const { data, error } = await fetchPage(from, from + SUPABASE_PAGE_SIZE - 1);
+    if (error || !data?.length) break;
+    for (const row of data) if (row.client_id) ids.add(row.client_id);
+    if (data.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
+  }
+  return ids;
+}
+
 export async function listRecalls(limit = 6): Promise<RecallRow[]> {
   const sb = createClient();
   const now = new Date().toISOString();
   const windowStart = toTimestamp(dateFromOffset(-120), 0);
   const recentStart = toTimestamp(dateFromOffset(-21), 0);
-  const [{ data: past }, { data: recent }, { data: upcoming }] = await Promise.all([
-    sb.from('appointments')
+  const [recentIds, upcomingIds] = await Promise.all([
+    collectClientIds((from, to) =>
+      sb.from('appointments')
+        .select('client_id')
+        .eq('status', 'done')
+        .not('client_id', 'is', null)
+        .gte('starts_at', recentStart)
+        .lt('starts_at', now)
+        .order('id')
+        .range(from, to),
+    ),
+    collectClientIds((from, to) =>
+      sb.from('appointments')
+        .select('client_id')
+        .in('status', ['prog', 'curso'])
+        .gte('starts_at', now)
+        .not('client_id', 'is', null)
+        .order('id')
+        .range(from, to),
+    ),
+  ]);
+  const busy = new Set([...recentIds, ...upcomingIds]);
+  const seen = new Set<string>();
+  const rows: RecallRow[] = [];
+  let from = 0;
+  while (rows.length < limit) {
+    const { data, error } = await sb.from('appointments')
       .select('client_id, starts_at, service:services(name), client:clients(full_name, phone)')
       .eq('status', 'done')
       .not('client_id', 'is', null)
       .gte('starts_at', windowStart)
       .lt('starts_at', recentStart)
       .order('starts_at', { ascending: false })
-      .limit(240),
-    sb.from('appointments')
-      .select('client_id')
-      .eq('status', 'done')
-      .not('client_id', 'is', null)
-      .gte('starts_at', recentStart)
-      .lt('starts_at', now),
-    sb.from('appointments')
-      .select('client_id')
-      .in('status', ['prog', 'curso'])
-      .gte('starts_at', now)
-      .not('client_id', 'is', null),
-  ]);
-  const busy = new Set(
-    [...(recent ?? []), ...(upcoming ?? [])].map(a => a.client_id).filter(Boolean) as string[],
-  );
-  const seen = new Set<string>();
-  const rows: RecallRow[] = [];
-  for (const a of past ?? []) {
-    if (!a.client_id || seen.has(a.client_id) || busy.has(a.client_id)) continue;
-    seen.add(a.client_id);
-    if (!isRecallDue(a.starts_at, null)) continue;
-    const client = a.client as { full_name?: string; phone?: string | null } | null;
-    const service = a.service as { name?: string } | null;
-    rows.push({
-      client_id: a.client_id,
-      full_name: client?.full_name ?? 'Sin nombre',
-      phone: client?.phone ?? null,
-      last_at: a.starts_at,
-      service_name: service?.name ?? null,
-    });
-    if (rows.length >= limit) break;
+      .order('id', { ascending: false })
+      .range(from, from + SUPABASE_PAGE_SIZE - 1);
+    if (error || !data?.length) break;
+    for (const a of data) {
+      if (!a.client_id || seen.has(a.client_id) || busy.has(a.client_id)) continue;
+      seen.add(a.client_id);
+      if (!isRecallDue(a.starts_at, null)) continue;
+      const client = a.client as { full_name?: string; phone?: string | null } | null;
+      const service = a.service as { name?: string } | null;
+      rows.push({
+        client_id: a.client_id,
+        full_name: client?.full_name ?? 'Sin nombre',
+        phone: client?.phone ?? null,
+        last_at: a.starts_at,
+        service_name: service?.name ?? null,
+      });
+      if (rows.length >= limit) break;
+    }
+    if (rows.length >= limit || data.length < SUPABASE_PAGE_SIZE) break;
+    from += SUPABASE_PAGE_SIZE;
   }
   return rows;
 }
