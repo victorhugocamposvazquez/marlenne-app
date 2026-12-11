@@ -5,7 +5,7 @@ import PhoneShell, { type OpsBanner, type ShellSession } from '@/components/shel
 import WideShell from '@/components/shell/WideShell';
 import WarmScreens from '@/components/shell/WarmScreens';
 import LeadInboxPoll from '@/components/leads/LeadInboxPoll';
-import { isSlowNetwork } from '@/hooks/net-client';
+import { installNetSignals, isSlowNetwork } from '@/hooks/net-client';
 import { warmSheetCatalog } from '@/hooks/sheet-catalog';
 import { createClient } from '@/lib/supabase/client';
 
@@ -31,8 +31,11 @@ export default function AppShell({
   const [wide, setWide] = useState(false);
 
   useEffect(() => {
-    if (isSlowNetwork()) return;
-    const run = () => { void warmSheetCatalog(createClient()); };
+    installNetSignals();
+    const run = () => {
+      if (isSlowNetwork()) return;
+      void warmSheetCatalog(createClient());
+    };
     const ric = window.requestIdleCallback;
     if (typeof ric === 'function') {
       const id = ric(run, { timeout: 2000 });

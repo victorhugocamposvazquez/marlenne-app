@@ -12,7 +12,7 @@ export default function WarmScreens() {
     if (!navigator.onLine || isSlowNetwork()) return;
     let stop = false;
     const timer = window.setTimeout(() => {
-      if (stop || !navigator.onLine) return;
+      if (stop || !navigator.onLine || isSlowNetwork()) return;
       router.prefetch('/agenda');
       router.prefetch('/clientas');
     }, 1500);

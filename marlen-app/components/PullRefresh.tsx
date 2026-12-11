@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from 'reac
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { haptic } from '@/hooks/haptics';
+import { bypassPageCache } from '@/hooks/bypass-page-cache';
 
 const THRESHOLD = 56;
 const MAX = 88;
@@ -136,7 +137,9 @@ export default function PullRefresh({ children }: { children: ReactNode }) {
       pull.current = 48;
       paint(48, true);
       setBusy(true);
-      startTransition(() => router.refresh());
+      void bypassPageCache(window.location.pathname).then(() => {
+        startTransition(() => router.refresh());
+      });
     };
 
     root.addEventListener('touchstart', onStart, { passive: true });

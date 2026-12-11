@@ -91,15 +91,70 @@ async function matchPage(req) {
   return cache.match(pageCacheUrl(req));
 }
 
+const STALL_MS = 4000;
+const REVALIDATE_GAP_MS = 800;
+
 const pageGen = new Map();
 const bypassNext = new Set();
 let inflightRevalidate = null;
+let foreground = 0;
+let deferredReq = null;
+let deferTimer = 0;
 
 function bumpGen(req) {
   const key = pageCacheUrl(req);
   const gen = (pageGen.get(key) || 0) + 1;
   pageGen.set(key, gen);
   return { key, gen };
+}
+
+function tellClients(type) {
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(all => {
+    for (const client of all) client.postMessage({ type });
+  }).catch(() => undefined);
+}
+
+let staleAnnounced = false;
+
+function announceStale() {
+  staleAnnounced = true;
+  void tellClients('STALE_COPY');
+}
+
+function announceOk() {
+  if (!staleAnnounced) return;
+  staleAnnounced = false;
+  void tellClients('NET_OK');
+}
+
+function beginRead() {
+  foreground += 1;
+  if (deferTimer) {
+    clearTimeout(deferTimer);
+    deferTimer = 0;
+  }
+}
+
+function endRead() {
+  foreground = Math.max(0, foreground - 1);
+  if (foreground === 0) scheduleDeferred();
+}
+
+/** La recarga de fondo espera a que no haya otra lectura de pantalla. */
+function queueRevalidate(req) {
+  deferredReq = req.clone();
+  scheduleDeferred();
+}
+
+function scheduleDeferred() {
+  if (foreground > 0 || !deferredReq || deferTimer) return;
+  deferTimer = setTimeout(() => {
+    deferTimer = 0;
+    if (foreground > 0 || !deferredReq) return;
+    const req = deferredReq;
+    deferredReq = null;
+    void revalidate(req);
+  }, REVALIDATE_GAP_MS);
 }
 
 /** Una sola recarga a la vez. Cambiar de día cancela la anterior. */
@@ -110,11 +165,15 @@ function revalidate(req) {
   const abort = new AbortController();
   const { gen } = bumpGen(req);
   const job = (async () => {
+    const slow = setTimeout(() => { void tellClients('SLOW_NET'); }, STALL_MS);
     try {
       const res = await fetch(req, { signal: abort.signal });
+      clearTimeout(slow);
       if (pageGen.get(key) !== gen) return;
       if (res && res.ok && !res.redirected && res.type === 'basic') await rememberPage(req, res);
-    } catch { /* abort o red: la copia anterior sigue valiendo */ }
+    } catch {
+      clearTimeout(slow);
+    }
   })().finally(() => {
     if (inflightRevalidate && inflightRevalidate.job === job) inflightRevalidate = null;
   });
@@ -123,20 +182,57 @@ function revalidate(req) {
 }
 
 async function fetchAndStore(req) {
+  const cached = await matchPage(req);
   const { key, gen } = bumpGen(req);
-  try {
-    const res = await fetch(req);
-    if (pageGen.get(key) === gen && res && res.ok) void rememberPage(req, res.clone());
-    return res;
-  } catch {
-    const cached = await matchPage(req);
-    return cached || offlineResponse();
+  const fetchP = fetch(req).then(
+    res => ({ failed: false, res }),
+    () => ({ failed: true, res: null }),
+  );
+
+  if (!cached) {
+    const slow = setTimeout(() => { void tellClients('SLOW_NET'); }, STALL_MS);
+    const got = await fetchP;
+    clearTimeout(slow);
+    if (!got.failed && got.res && got.res.ok && pageGen.get(key) === gen) {
+      void rememberPage(req, got.res.clone());
+      announceOk();
+    }
+    return got.res || offlineResponse();
   }
+
+  let timer = 0;
+  const stall = new Promise(resolve => {
+    timer = setTimeout(() => resolve('stall'), STALL_MS);
+  });
+  const got = await Promise.race([
+    fetchP.then(value => {
+      clearTimeout(timer);
+      return value;
+    }),
+    stall,
+  ]);
+
+  if (got !== 'stall' && !got.failed && got.res) {
+    if (got.res.ok && pageGen.get(key) === gen) void rememberPage(req, got.res.clone());
+    if (got.res.ok) announceOk();
+    return got.res;
+  }
+
+  announceStale();
+  if (got === 'stall') {
+    void fetchP.then(async late => {
+      if (late.failed || !late.res || !late.res.ok) return;
+      if (pageGen.get(key) !== gen) return;
+      await rememberPage(req, late.res.clone());
+      announceOk();
+    });
+  }
+  return cached;
 }
 
 /**
- * Si ya vimos esa pantalla, sale al momento y la red actualiza detrás.
- * La primera vez, o un prefetch parcial, va a la red.
+ * Si ya vimos esa pantalla, sale la copia. La red la actualiza cuando no hay
+ * otra lectura en curso. Si tarda más de 4 s y hay copia, se queda la copia.
  */
 function takeBypass(req) {
   const path = new URL(req.url).pathname;
@@ -146,11 +242,26 @@ function takeBypass(req) {
 }
 
 async function openPage(req) {
-  if (isPartialPrefetch(req)) return fetch(req);
-  if (takeBypass(req)) return fetchAndStore(req);
-  const cached = await matchPage(req);
-  if (cached) return cached;
-  return fetchAndStore(req);
+  if (isPartialPrefetch(req)) {
+    beginRead();
+    try {
+      return await fetch(req);
+    } finally {
+      endRead();
+    }
+  }
+  beginRead();
+  try {
+    if (takeBypass(req)) return await fetchAndStore(req);
+    const cached = await matchPage(req);
+    if (cached) {
+      queueRevalidate(req);
+      return cached;
+    }
+    return await fetchAndStore(req);
+  } finally {
+    endRead();
+  }
 }
 
 async function cacheFirstAsset(req) {
@@ -222,10 +333,5 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  const cachedP = matchPage(req);
-  event.waitUntil((async () => {
-    if (isPartialPrefetch(req)) return;
-    if (await cachedP) await revalidate(req);
-  })());
   event.respondWith(openPage(req));
 });
