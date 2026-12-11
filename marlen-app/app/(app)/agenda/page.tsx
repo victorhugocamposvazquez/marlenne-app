@@ -6,13 +6,9 @@ import NewAppointmentSheetHost from '@/components/agenda/NewAppointmentSheetHost
 import WaitlistSheetHost from '@/components/agenda/WaitlistSheetHost';
 import BlockSheetHost from '@/components/agenda/BlockSheetHost';
 import { requireCompany } from '@/lib/require-session';
-import { listStaff, getDayAgenda, getWeekCounts, getBusyOffsets, peekWaitlist, getSalonAgendaFeatures } from '@/lib/queries';
+import { listStaff, getDayAgenda, getWeekCounts, peekWaitlist, getSalonAgendaFeatures } from '@/lib/queries';
 import { agendaColumns } from '@/lib/team';
-import {
-  agendaBusyInitialCount,
-  agendaBusyInitialStart,
-} from '@/lib/agenda-busy-range';
-import { alignStripStart, dateFromOffset, dayKey } from '@/lib/time';
+import { dateFromOffset, dayKey } from '@/lib/time';
 import { activeAppts } from '@/lib/week-view';
 
 export default async function AgendaPage({
@@ -56,11 +52,10 @@ export default async function AgendaPage({
     : team;
 
   const teamIds = team.map(p => p.id);
-  const stripStart = alignStripStart(day, strip, 5);
   const busyProviderIds = providers.map(p => p.id);
   const weekProIds = selectedPro ? [selectedPro] : busyProviderIds;
 
-  const [features, waitingPeek, dayAgenda, weekDays, stripBusy] = await Promise.all([
+  const [features, waitingPeek, dayAgenda, weekDays] = await Promise.all([
     getSalonAgendaFeatures(me.salon_id),
     waitingP,
     mode === 'dia'
@@ -68,9 +63,6 @@ export default async function AgendaPage({
       : Promise.resolve({ appointments: [], blocks: [] }),
     mode === 'semana'
       ? getWeekCounts(weekProIds, day)
-      : Promise.resolve([]),
-    mode === 'dia'
-      ? getBusyOffsets(busyProviderIds, agendaBusyInitialStart(day), agendaBusyInitialCount())
       : Promise.resolve([]),
   ]);
   const dayStr = dayKey(dateFromOffset(day));
@@ -86,7 +78,7 @@ export default async function AgendaPage({
         mode={mode}
         waiting={waitingPeek.count}
         citas={mode === 'dia' ? citas : undefined}
-        busyOffsets={stripBusy}
+        busyOffsets={[]}
         busyProviderIds={mode === 'dia' ? busyProviderIds : []}
         team={team}
         selectedPro={selectedPro}

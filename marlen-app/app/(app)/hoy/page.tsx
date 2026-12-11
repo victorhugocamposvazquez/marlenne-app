@@ -1,43 +1,30 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
-import { headers } from 'next/headers';
 import { requireSession } from '@/lib/require-session';
-import { listProviders, getDayAgenda, countWaitlist, listRecalls, getSalonAgendaFeatures } from '@/lib/queries';
-import { countMyPasskeys } from '@/app/actions/webauthn';
-import { listTasksForHoy } from '@/app/actions/tasks';
-import { countUntouchedLeads } from '@/app/actions/leads';
+import { listProviders, getDayAgenda, countWaitlist, getSalonAgendaFeatures } from '@/lib/queries';
 import { fmt, minutesOfDay, madridNow, DAY_START, DAY_END, dayKey } from '@/lib/time';
 import { owedCents } from '@/lib/payment';
-import { tasksDueTodayOrOverdue } from '@/lib/tasks';
 import HoyAgendaLists from '@/components/hoy/HoyAgendaLists';
-import { ChevronRight, HeartHandshake } from 'lucide-react';
-import EmptyState from '@/components/ui/EmptyState';
+import HoyLater from '@/components/hoy/HoyLater';
+import { ChevronRight } from 'lucide-react';
 import PageHeading from '@/components/ui/PageHeading';
 import LiveRefresh from '@/components/LiveRefresh';
-import HoyTasksBlock from '@/components/hoy/HoyTasksBlock';
-import RecallCard from '@/components/hoy/RecallCard';
-import PasskeySetupBanner from '@/components/PasskeySetupBanner';
 import StaffReminderBanner from '@/components/StaffReminderBanner';
 import CreateMenu from '@/components/CreateMenu';
 import HoyHeaderActions from '@/components/hoy/HoyHeaderActions';
+import Skeleton from '@/components/ui/Skeleton';
 export default async function HoyPage() {
   const meP = requireSession();
   const providersP = listProviders();
-  const tasksP = listTasksForHoy();
-  const passkeysP = countMyPasskeys();
   const [me, allProviders] = await Promise.all([meP, providersP]);
   const cabin = me.role === 'provider';
   const todayKey = dayKey(new Date());
   const providers = cabin ? allProviders.filter(p => p.id === me.id) : allProviders;
-  const [agenda, waiting, recalls, passkeyCount, todayTasks, features, untouchedLeads] = await Promise.all([
+  const [agenda, waiting, features] = await Promise.all([
     getDayAgenda(new Date(), providers.map(p => p.id)),
     cabin ? Promise.resolve(0) : countWaitlist(),
-    cabin ? Promise.resolve([]) : listRecalls(6),
-    passkeysP,
-    tasksP.then(rows => tasksDueTodayOrOverdue(rows, todayKey)),
     getSalonAgendaFeatures(me.salon_id),
-    cabin ? Promise.resolve(0) : countUntouchedLeads(),
   ]);
-  const ua = headers().get('user-agent') ?? '';
   const { appointments } = agenda;
 
   const billable = appointments.filter(a => a.status !== 'noshow');
@@ -161,25 +148,7 @@ export default async function HoyPage() {
         </>
       )}
 
-      {!cabin && untouchedLeads > 0 && (
-        <Link
-          href="/leads"
-          className="mb-4 flex items-center justify-between rounded-row bg-[#F2F2F7] px-4 py-3.5 no-underline"
-        >
-          <span>
-            <span className="block text-body font-bold text-ink">
-              {untouchedLeads === 1 ? '1 lead sin tocar' : `${untouchedLeads} leads sin tocar`}
-            </span>
-            <span className="mt-0.5 block text-label text-ink-2">De los anuncios. Ábrelos en Leads.</span>
-          </span>
-          <ChevronRight size={18} strokeWidth={2.2} className="text-ink-3" />
-        </Link>
-      )}
-
-      <PasskeySetupBanner ua={ua} hasPasskeys={passkeyCount > 0} />
       <StaffReminderBanner />
-
-      <HoyTasksBlock tasks={todayTasks} />
 
       <HoyAgendaLists
         appointments={appointments}
@@ -187,20 +156,15 @@ export default async function HoyPage() {
         markOverdue={features.overdueAppts}
       />
 
-      {!cabin && (
-        <>
-          <h2 className="mb-1 mt-5 text-body-lg font-bold tracking-[-.02em]">Por volver</h2>
-          <p className="mb-2.5 text-label font-medium text-ink-2">
-            Última visita hace 3–17 semanas y sin cita. WhatsApp o dar hueco.
-          </p>
-          <div className="flex flex-col gap-2.5 pb-2.5">
-            {recalls.length === 0 && (
-              <EmptyState icon={HeartHandshake} title="Nadie pendiente de volver." hint="Cuando alguna clienta lleve tiempo sin venir, saldrá aquí." />
-            )}
-            {recalls.map(r => <RecallCard key={r.client_id} row={r} />)}
-          </div>
-        </>
+      <Suspense fallback={(
+        <div className="mt-5 flex flex-col gap-2" aria-hidden>
+          <Skeleton className="h-16 rounded-row" />
+          <Skeleton className="h-16 rounded-row" />
+        </div>
       )}
+      >
+        <HoyLater cabin={cabin} todayKey={todayKey} />
+      </Suspense>
     </div>
   );
 }

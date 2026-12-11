@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { isSlowNetwork } from '@/hooks/net-client';
 
-/** Deja la agenda lista. El resto se pide cuando se abre, para no tapar el primer toque. */
+/** Deja Agenda y Clientas listas. Leads y Ajustes se piden al abrirlos. */
 export default function WarmScreens() {
   const router = useRouter();
 
@@ -14,6 +14,7 @@ export default function WarmScreens() {
     const timer = window.setTimeout(() => {
       if (stop || !navigator.onLine) return;
       router.prefetch('/agenda');
+      router.prefetch('/clientas');
     }, 1500);
     return () => {
       stop = true;

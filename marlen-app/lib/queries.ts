@@ -268,6 +268,7 @@ export async function getWeekCounts(providerIds: string[], dayOffset = 0): Promi
     .gte('starts_at', toTimestamp(monday, 0))
     .lte('starts_at', toTimestamp(sunday, 24 * 60 - 1))
     .in('provider_id', providerIds)
+    .neq('status', 'cancelled')
     .order('starts_at');
 
   return empty.map(day => ({
@@ -526,21 +527,32 @@ export async function signedPhotoUrls(paths: string[]) {
 export async function listRecalls(limit = 6): Promise<RecallRow[]> {
   const sb = createClient();
   const now = new Date().toISOString();
-  const [{ data: past }, { data: upcoming }] = await Promise.all([
+  const windowStart = toTimestamp(dateFromOffset(-120), 0);
+  const recentStart = toTimestamp(dateFromOffset(-21), 0);
+  const [{ data: past }, { data: recent }, { data: upcoming }] = await Promise.all([
     sb.from('appointments')
       .select('client_id, starts_at, service:services(name), client:clients(full_name, phone)')
       .eq('status', 'done')
       .not('client_id', 'is', null)
-      .gte('starts_at', toTimestamp(dateFromOffset(-400), 0))
-      .lt('starts_at', now)
-      .order('starts_at', { ascending: false }),
+      .gte('starts_at', windowStart)
+      .lt('starts_at', recentStart)
+      .order('starts_at', { ascending: false })
+      .limit(240),
+    sb.from('appointments')
+      .select('client_id')
+      .eq('status', 'done')
+      .not('client_id', 'is', null)
+      .gte('starts_at', recentStart)
+      .lt('starts_at', now),
     sb.from('appointments')
       .select('client_id')
       .in('status', ['prog', 'curso'])
       .gte('starts_at', now)
       .not('client_id', 'is', null),
   ]);
-  const busy = new Set((upcoming ?? []).map(a => a.client_id).filter(Boolean) as string[]);
+  const busy = new Set(
+    [...(recent ?? []), ...(upcoming ?? [])].map(a => a.client_id).filter(Boolean) as string[],
+  );
   const seen = new Set<string>();
   const rows: RecallRow[] = [];
   for (const a of past ?? []) {

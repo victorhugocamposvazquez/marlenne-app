@@ -19,7 +19,7 @@ export function useRealtimeRefresh(tables: string[]) {
       window.clearTimeout(t);
       t = window.setTimeout(() => {
         void bypassPageCache(window.location.pathname).then(() => router.refresh());
-      }, 160);
+      }, 400);
     };
     for (const table of tables) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table }, bump);

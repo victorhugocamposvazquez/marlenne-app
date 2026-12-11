@@ -75,7 +75,7 @@ export default function SideNav({
     return (
       <Link
         href={href}
-        prefetch={href === '/clientas' ? false : prefetchOk ? undefined : false}
+        prefetch={prefetchOk ? undefined : false}
         aria-label={label}
         title={expanded ? undefined : label}
         aria-current={active ? 'page' : undefined}

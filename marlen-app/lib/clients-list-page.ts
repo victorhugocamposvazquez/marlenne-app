@@ -202,9 +202,25 @@ async function enrichClientRows(rows: RawClientRow[]): Promise<ClientListRow[]> 
   }));
 }
 
+function bareClientRows(rows: RawClientRow[]): ClientListRow[] {
+  return rows.map(c => ({
+    id: c.id,
+    full_name: c.full_name,
+    phone: c.phone,
+    tags: c.tags ?? [],
+    open_treatments: [],
+    open_packs: [],
+    next_at: null,
+    last_at: null,
+    created_at: c.created_at,
+    visit_count: 0,
+  }));
+}
+
 export async function listClientsPage(
   offset: number,
   limit: number,
+  opts?: { enrich?: boolean },
 ): Promise<{ rows: ClientListRow[]; total: number }> {
   const sb = createClient();
   const { data, count, error } = await sb
@@ -213,7 +229,8 @@ export async function listClientsPage(
     .order('full_name')
     .range(offset, offset + limit - 1);
   if (error || !data?.length) return { rows: [], total: count ?? 0 };
-  const rows = await enrichClientRows(data as unknown as RawClientRow[]);
+  const raw = data as unknown as RawClientRow[];
+  const rows = opts?.enrich === false ? bareClientRows(raw) : await enrichClientRows(raw);
   return { rows, total: count ?? rows.length };
 }
 
