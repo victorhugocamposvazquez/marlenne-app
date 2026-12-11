@@ -28,7 +28,7 @@ Lista viva de lo pedido en **Cursor Cloud** para no perderlo al abrir el repo en
 
 ## Hecho desde cloud (mergeado o aplicado en main)
 
-- 2026-12-11 — **Clientas:** la pestaña abre sin contar todo el fichero; primera pantalla más corta y se precarga al tocar. El número exacto llega detrás.
+- 2026-12-11 — **Clientas:** la pestaña abre sin contar todo el fichero; primera pantalla más corta y se precarga al tocar. El número exacto llega detrás. PR #92 → `main`.
 
 - 2026-12-09 — **Agenda:** al guardar una cita como «Nueva clienta», se crea la ficha y aparece en Clientas. PR #91 → `main`.
 
