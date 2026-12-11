@@ -3,6 +3,7 @@
 import { CLIENT_LIST_PAGE } from '@/lib/client-list-size';
 import {
   countClientsSearch,
+  countClientsTotal,
   enrichClientsByIds,
   findSimilarClients,
   getClientPickerOption,
@@ -24,13 +25,18 @@ export async function loadClientsPage(
     const nextOffset = offset + page.rows.length;
     return { rows: page.rows, total: nextOffset, exact: false, nextOffset };
   }
-  const page = await listClientsPage(offset, limit);
+  // Más páginas también sin COUNT: el total exacto ya se pidió al abrir, o llega detrás.
+  const page = await listClientsPage(offset, limit, { enrich: false });
   const nextOffset = offset + page.rows.length;
-  return { rows: page.rows, total: page.total, exact: true, nextOffset };
+  return { rows: page.rows, total: page.total, exact: page.exact, nextOffset };
 }
 
 export async function countClientSearch(query: string): Promise<number | null> {
   return countClientsSearch(query);
+}
+
+export async function countClientTotal(): Promise<number | null> {
+  return countClientsTotal();
 }
 
 /** Completa la página ya visible (próxima cita, última visita, bonos, tratamientos). */

@@ -75,7 +75,7 @@ export default function SideNav({
     return (
       <Link
         href={href}
-        prefetch={prefetchOk ? undefined : false}
+        prefetch={href === '/hoy' || href === '/agenda' || href === '/clientas' || prefetchOk ? undefined : false}
         aria-label={label}
         title={expanded ? undefined : label}
         aria-current={active ? 'page' : undefined}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Check, ChevronDown, Loader2, Plus, Search, X } from 'lucide-react';
-import { loadClientsPage, countClientSearch, enrichClientList } from '@/app/actions/client-list';
+import { loadClientsPage, countClientSearch, countClientTotal, enrichClientList } from '@/app/actions/client-list';
 import LineSearch from '@/components/LineSearch';
 import Chip from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
@@ -93,13 +93,16 @@ function mergeEnrichment(prev: ClientListRow[], enriched: ClientListRow[]) {
 export default function ClientasView({
   initialClients,
   initialTotal,
+  initialExact = true,
 }: {
   initialClients: ClientListRow[];
   initialTotal: number;
+  initialExact?: boolean;
   initialAlta?: boolean;
 }) {
   const [clients, setClients] = useState(initialClients);
   const [total, setTotal] = useState(initialTotal);
+  const [exactTotal, setExactTotal] = useState(initialExact);
   const [nextOffset, setNextOffset] = useState(initialClients.length);
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -191,6 +194,21 @@ export default function ClientasView({
     };
   }, [initialClients]);
 
+  // El número exacto de fichas no frena la apertura: llega cuando la lista ya se ve.
+  useEffect(() => {
+    setExactTotal(initialExact);
+    if (initialExact) return;
+    let stop = false;
+    void countClientTotal().then(n => {
+      if (stop || n == null) return;
+      setTotal(n);
+      setExactTotal(true);
+    });
+    return () => {
+      stop = true;
+    };
+  }, [initialExact, initialClients]);
+
   useEffect(() => {
     if (debouncedQ.length < 2) {
       setSearchTotal(null);
@@ -219,10 +237,17 @@ export default function ClientasView({
     startLoadMore(async () => {
       const page = await loadClientsPage(nextOffset, undefined, debouncedQ.length >= 2 ? debouncedQ : undefined);
       setClients(prev => mergeClients(prev, page.rows));
-      setTotal(page.total);
       setNextOffset(page.nextOffset);
+      if (!exactTotal) setTotal(prev => Math.max(prev, page.total));
+      else if (page.exact) setTotal(page.total);
+      const ids = page.rows.map(c => c.id);
+      if (ids.length && debouncedQ.length < 2) {
+        void enrichClientList(ids).then(rows => {
+          setClients(prev => mergeEnrichment(prev, rows));
+        });
+      }
     });
-  }, [hasMore, loadingMore, nextOffset, debouncedQ]);
+  }, [hasMore, loadingMore, nextOffset, debouncedQ, exactTotal]);
 
   useEffect(() => {
     const el = sentinelRef.current;
@@ -298,11 +323,13 @@ export default function ClientasView({
     ? filter === 'todas' && searchTotal != null
       ? `${searchTotal} encontradas`
       : `${shown.length} encontradas`
-    : clients.length < total
-      ? `${clients.length} de ${total} fichas`
-      : `${total} fichas`;
+    : !exactTotal
+      ? `${clients.length} fichas`
+      : clients.length < total
+        ? `${clients.length} de ${total} fichas`
+        : `${total} fichas`;
 
-  const partialHint = filter !== 'todas' && clients.length < total
+  const partialHint = filter !== 'todas' && (exactTotal ? clients.length < total : true)
     ? 'Filtro sobre las fichas ya cargadas. Baja para traer más.'
     : null;
 

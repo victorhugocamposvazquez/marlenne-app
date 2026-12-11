@@ -7,9 +7,9 @@ import { rankedTierStep } from '@/lib/client-pick';
 import { scoreClient } from '@/lib/voice-clients';
 import type { ClientListRow, ClientOption } from '@/lib/types';
 
-import { CLIENT_LIST_PAGE } from '@/lib/client-list-size';
+import { CLIENT_LIST_FIRST, CLIENT_LIST_PAGE } from '@/lib/client-list-size';
 
-export { CLIENT_LIST_PAGE };
+export { CLIENT_LIST_FIRST, CLIENT_LIST_PAGE };
 
 /** name_fold si la migración está; si no, el nombre tal cual. */
 function applyNameSearch<Q extends {
@@ -237,21 +237,41 @@ function bareClientRows(rows: RawClientRow[]): ClientListRow[] {
   }));
 }
 
+/**
+ * Lista paginada. Con `enrich: false` no cuenta el fichero entero:
+ * en el móvil ese COUNT retrasaba abrir la pestaña.
+ */
 export async function listClientsPage(
   offset: number,
   limit: number,
   opts?: { enrich?: boolean },
-): Promise<{ rows: ClientListRow[]; total: number }> {
+): Promise<{ rows: ClientListRow[]; total: number; exact: boolean }> {
   const sb = createClient();
+  const light = opts?.enrich === false;
   const { data, count, error } = await sb
     .from('clients')
-    .select(CLIENT_SELECT, { count: 'exact' })
+    .select(CLIENT_SELECT, light ? undefined : { count: 'exact' })
     .order('full_name')
     .range(offset, offset + limit - 1);
-  if (error || !data?.length) return { rows: [], total: count ?? 0 };
+  if (error || !data?.length) {
+    return { rows: [], total: light ? offset : (count ?? 0), exact: !light };
+  }
   const raw = data as unknown as RawClientRow[];
-  const rows = opts?.enrich === false ? bareClientRows(raw) : await enrichClientRows(raw);
-  return { rows, total: count ?? rows.length };
+  const rows = light ? bareClientRows(raw) : await enrichClientRows(raw);
+  if (light) {
+    const loaded = offset + rows.length;
+    const total = rows.length < limit ? loaded : loaded + 1;
+    return { rows, total, exact: false };
+  }
+  return { rows, total: count ?? rows.length, exact: true };
+}
+
+/** Cuántas fichas hay. Se pide cuando la lista ya está en pantalla. */
+export async function countClientsTotal(): Promise<number | null> {
+  const sb = createClient();
+  const { count, error } = await sb.from('clients').select('id', { count: 'exact', head: true });
+  if (error) return null;
+  return count ?? 0;
 }
 
 function nameNeedle(raw: string, useFold: boolean) {
